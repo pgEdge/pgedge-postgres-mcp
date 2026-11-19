@@ -19,6 +19,15 @@ and this project adheres to
   the string left out. Queries now always run on the current
   database; configure each database you need, and switch between them
   in the CLI or web client, or with `select_database_connection`.
+- The `count_rows` tool's `where` parameter no longer lets a caller
+  read another table by calling a function such as `table_to_xml()` or
+  `query_to_xml()`, which take the table or query as a string and so
+  passed the subquery check added in 1.1.0 (GHSA-v7qq-mq6v-4f63). The
+  parameter now rejects every function call except an unqualified call
+  to a small set of built-in functions that only transform their
+  arguments, such as `lower()`, `coalesce()` and `date_trunc()`. The
+  1.1.0 entry below was wrong to say that calling a function in `where`
+  could not read another table's contents.
 
 ## [1.2.0-beta1] - 2026-11-11
 

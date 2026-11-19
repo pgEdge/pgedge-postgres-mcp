@@ -37,11 +37,31 @@ func TestValidateCountRowsWhereClause_AllowsSimplePredicates(t *testing.T) {
 		// legitimately be an unquoted column name.
 		"values = 5",
 		"values > 0 AND values < 100",
+		"(VALUES (1)) IS NOT NULL",
 		// A quoted identifier literally named "table" (the only way to use
 		// that word as an identifier, since TABLE is fully reserved) must
 		// not trip the check either: stripSQLNoise blanks quoted
 		// identifiers the same way it blanks string literals.
 		`"table" = 'active'`,
+		// Allowed built-in functions, keywords that take a parenthesised
+		// operand, and type modifiers (GHSA-v7qq-mq6v-4f63).
+		"lower(email) = 'jane.doe@example.com'",
+		"LOWER (email) LIKE '%@example.com'",
+		"coalesce(discount, 0) > 5",
+		"date_trunc('day', created_at) = '2024-01-01'",
+		"EXTRACT(year FROM created_at) = 2024",
+		"substring(code FROM 1 FOR 2) = 'GB'",
+		"price::numeric(10, 2) > 9.99",
+		"CAST(price AS numeric(10, 2)) > 9.99",
+		"name::character varying(10) = 'x'",
+		"name::pg_catalog.varchar(10) = 'x'",
+		"id = ANY ('{1,2,3}')",
+		"ROW(a, b) = ROW(1, 2)",
+		"price BETWEEN (1) AND (10)",
+		"status IS DISTINCT FROM ('x')",
+		"status NOT IN ('a') AND (deleted_at IS NULL OR (archived))",
+		"created_at > now() - interval '1 day'",
+		"created_at > CURRENT_DATE",
 	}
 
 	for _, where := range cases {
@@ -77,6 +97,48 @@ func TestValidateCountRowsWhereClause_RejectsSubqueries(t *testing.T) {
 		"(TABLE secret_table) = true",
 		"1=1 AND (TABLE secret_table) IS NOT NULL",
 		"1 = (table secret_table limit 1)",
+	}
+
+	for _, where := range cases {
+		if err := validateCountRowsWhereClause(where); err == nil {
+			t.Errorf("where=%q: expected a rejection, got none", where)
+		}
+	}
+}
+
+// TestValidateCountRowsWhereClause_RejectsFunctionCalls confirms that a
+// function call is rejected unless it is an unqualified call to an allowed
+// built-in. table_to_xml and query_to_xml take the table or query as a
+// string literal, so they read another table without SELECT or TABLE ever
+// appearing in the residue (GHSA-v7qq-mq6v-4f63).
+func TestValidateCountRowsWhereClause_RejectsFunctionCalls(t *testing.T) {
+	cases := []string{
+		// The reported oracle.
+		"table_to_xml('customers', true, false, '')::text LIKE '%guess%'",
+		"query_to_xml('select 1', true, false, '')::text LIKE '%1%'",
+		"TABLE_TO_XML('customers', true, false, '') IS NOT NULL",
+		// Whitespace or a comment between the name and the parenthesis.
+		"table_to_xml ('customers', true, false, '') IS NOT NULL",
+		"table_to_xml/**/('customers', true, false, '') IS NOT NULL",
+		"table_to_xml -- c\n('customers', true, false, '') IS NOT NULL",
+		// Schema-qualified calls, including to an allowed name.
+		"pg_catalog.table_to_xml('customers', true, false, '') IS NOT NULL",
+		"pg_catalog.lower(email) = 'x'",
+		`"pg_catalog".lower(email) = 'x'`,
+		"x.in(1)",
+		// Quoted and Unicode-escaped function names.
+		`"table_to_xml"('customers', true, false, '') IS NOT NULL`,
+		`U&"table_to_xml"('customers', true, false, '') IS NOT NULL`,
+		// Nested inside an allowed function or after a type name.
+		"lower(table_to_xml('customers', true, false, '')::text) LIKE '%x%'",
+		"id::int IS DISTINCT FROM length(table_to_xml('c', true, false, '')::text)",
+		"(id::int) = cursor_to_xml('c', 1, true, false, '')::text::int",
+		// Other functions that read beyond the named table.
+		"length(pg_read_file('/etc/hostname')) > 0",
+		"current_setting('server_version') LIKE '1%'",
+		"xmlexists('//x' PASSING BY VALUE table_to_xml('c', true, false, ''))",
+		"1 OPERATOR(pg_catalog.=) 1",
+		"like('a', 'b')",
 	}
 
 	for _, where := range cases {

@@ -49,8 +49,10 @@ Use count_rows to efficiently determine data volume:
 - Much more efficient than SELECT * with LIMIT for checking data volume
 - Use this before query_database to plan appropriate LIMIT values
 - WHERE clause is optional - omit for total count
-- WHERE clause must be a simple filter predicate against the named table;
-  subqueries are rejected. Use query_database for anything that needs one
+- WHERE clause must be a simple filter predicate against the named table:
+  its columns, literals, operators, casts and a few built-in functions such
+  as lower(), coalesce() and date_trunc(). Subqueries and other function
+  calls are rejected; use query_database for anything that needs one
 - Returns a single integer count - minimal token usage
 </important>`,
 			InputSchema: mcp.InputSchema{
@@ -67,7 +69,7 @@ Use count_rows to efficiently determine data volume:
 					},
 					"where": map[string]any{
 						"type":        "string",
-						"description": "Optional WHERE clause condition (without the WHERE keyword). Must be a simple filter predicate; subqueries are rejected. Example: \"status = 'active' AND created_at > '2024-01-01'\"",
+						"description": "Optional WHERE clause condition (without the WHERE keyword). Must be a simple filter predicate on the table's columns; subqueries and most function calls are rejected. Example: \"status = 'active' AND created_at > '2024-01-01'\"",
 					},
 				},
 				Required: []string{"table"},
@@ -96,8 +98,10 @@ Use count_rows to efficiently determine data volume:
 			// legal SQL and is invisible to it. count_rows's where is
 			// documented and intended as a simple predicate against the
 			// named table, so validateCountRowsWhereClause additionally
-			// rejects a subquery, which closes the cross-table blind
-			// injection vector reported in issue #200: without it, a where
+			// rejects a subquery and any function call outside a short list
+			// of built-ins, which closes the cross-table blind injection
+			// vectors reported in issue #200 and GHSA-v7qq-mq6v-4f63:
+			// without it, a where
 			// clause let a caller run a boolean- or error-based oracle
 			// against any table the connected role can read, not just the
 			// one named in the call. query_database and execute_explain are
@@ -229,22 +233,34 @@ func quoteIdentifier(name string) string {
 // keyword to slip past.
 var subqueryPattern = regexp.MustCompile(`(?i)\b(SELECT|TABLE)\b`)
 
-// validateCountRowsWhereClause rejects a where clause containing a
-// subquery.
+// validateCountRowsWhereClause rejects a where clause that could read from
+// anything other than the table named in the call.
 //
 // count_rows's where parameter is documented as a simple filter predicate
 // against the named table (see the tool's own examples: "status = 'active'
-// AND created_at > '2024-01-01'"); no legitimate use of it needs a
-// subquery. Without this check, a subquery in where lets a caller run a
-// boolean- or error-based blind-injection oracle against any table the
-// connected role can read, not only the table named in the call — see
-// issue #200. As with the DO-block and set_config() rejections in
-// readonly_guard.go, no fixed pattern can separate a "safe" subquery from a
-// dangerous one, so every subquery is refused outright rather than trying
-// to recognise which ones are dangerous. query_database and
-// execute_explain do not call this: their entire purpose is running
-// arbitrary SQL, subqueries included, and validateReadOnlyQuery is the
-// only guard applicable there.
+// AND created_at > '2024-01-01'"). Without these checks it lets a caller run
+// a boolean- or error-based blind-injection oracle against any table the
+// connected role can read, not only the one named in the call, which is
+// what issue #200 (GHSA-fhv3-x3jh-grj7) and GHSA-v7qq-mq6v-4f63 reported.
+//
+// Two routes can reach another table from inside a predicate: a subquery,
+// and a function call. The first is refused by subqueryPattern. The second
+// cannot be refused by naming the dangerous functions, because PostgreSQL
+// ships several that read a table or run a query given as a string
+// (table_to_xml, query_to_xml, cursor_to_xml and friends) and an extension
+// or a DBA can add any number more; so every call is refused except to a
+// short list of built-in functions that only transform their arguments.
+// See validateWhereFunctionCalls for the rules.
+//
+// Restricting bare identifiers to the named table's columns would add
+// nothing: once subqueries and function calls are gone, an unqualified name
+// can only resolve to a column of the table in the FROM clause (or to a
+// parameterless SQL function such as CURRENT_USER), and a qualified one
+// naming any other relation fails with "missing FROM-clause entry".
+//
+// query_database and execute_explain do not call this: their entire
+// purpose is running arbitrary SQL, and validateReadOnlyQuery is the only
+// guard applicable there.
 func validateCountRowsWhereClause(where string) error {
 	residue, _ := stripSQLNoise(where)
 	if subqueryPattern.MatchString(residue) {
@@ -254,5 +270,193 @@ func validateCountRowsWhereClause(where string) error {
 				"against the named table (use query_database for " +
 				"anything that needs a subquery)")
 	}
+	return validateWhereFunctionCalls(residue)
+}
+
+// parenKeywords are the keywords that may be followed by an opening
+// parenthesis without that parenthesis being a function call. Every entry
+// is either fully reserved or a column-name keyword in PostgreSQL
+// (pg_get_keywords() catcode R or C), and neither kind can be used,
+// unqualified, as a function name; so "in (" or "row (" is always the
+// keyword. Type/function-name keywords such as LIKE, ILIKE, SIMILAR and IS
+// are deliberately absent, because pg_catalog has functions of those names
+// and "like('a', 'b')" is a call.
+var parenKeywords = map[string]bool{
+	"and": true, "or": true, "not": true, "in": true,
+	"any": true, "all": true, "some": true,
+	"cast": true, "row": true, "between": true,
+	"symmetric": true, "asymmetric": true,
+	"case": true, "when": true, "then": true, "else": true,
+	"distinct": true, "from": true, "to": true, "values": true,
+}
+
+// whereAllowedFunctions are the functions a where clause may call. Each is
+// a built-in that computes its result from its arguments alone and never
+// reads a table, runs a query or touches the file system. A call is only
+// accepted unqualified; a schema-qualified one is always refused. An
+// unqualified name can still resolve to a same-named function in another
+// schema on search_path with a closer argument match, but only one that
+// already exists: the count runs in a read-only transaction, so the caller
+// cannot create one, and planting one needs a role able to create
+// functions, which is outside this tool's threat model.
+var whereAllowedFunctions = map[string]bool{
+	// String functions.
+	"lower": true, "upper": true, "length": true, "char_length": true,
+	"character_length": true, "octet_length": true, "trim": true,
+	"btrim": true, "ltrim": true, "rtrim": true, "substr": true,
+	"substring": true, "position": true, "strpos": true, "left": true,
+	"right": true, "replace": true, "concat": true,
+	// Conditional expressions.
+	"coalesce": true, "nullif": true, "greatest": true, "least": true,
+	// Numeric functions.
+	"abs": true, "round": true, "ceil": true, "ceiling": true,
+	"floor": true, "trunc": true, "mod": true,
+	// Date and time functions.
+	"now": true, "age": true, "date_trunc": true, "date_part": true,
+	"extract": true, "to_char": true, "to_date": true,
+	"to_timestamp": true,
+}
+
+// whereToken is one lexical token of a where clause's residue.
+type whereToken struct {
+	text string
+	// word is true for an unquoted identifier or keyword.
+	word bool
+	// quoted is true for the placeholder that stripSQLNoise leaves in
+	// place of a quoted identifier ("").
+	quoted bool
+}
+
+// tokeniseWhereResidue splits the residue produced by stripSQLNoise into
+// words, quoted-identifier and string-literal placeholders, and single
+// punctuation characters, discarding whitespace. "::" is kept as one token.
+func tokeniseWhereResidue(residue string) []whereToken {
+	var toks []whereToken
+	i := 0
+	for i < len(residue) {
+		c := residue[i]
+		switch {
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f':
+			i++
+		case isWhereWordStart(c):
+			j := i + 1
+			for j < len(residue) && isWhereWordByte(residue[j]) {
+				j++
+			}
+			toks = append(toks, whereToken{text: residue[i:j], word: true})
+			i = j
+		case c == '"' && i+1 < len(residue) && residue[i+1] == '"':
+			toks = append(toks, whereToken{text: `""`, quoted: true})
+			i += 2
+		case c == ':' && i+1 < len(residue) && residue[i+1] == ':':
+			toks = append(toks, whereToken{text: "::"})
+			i += 2
+		default:
+			toks = append(toks, whereToken{text: residue[i : i+1]})
+			i++
+		}
+	}
+	return toks
+}
+
+// isWhereWordStart reports whether c can begin an unquoted identifier or a
+// number. Non-ASCII bytes are treated as identifier characters, as
+// PostgreSQL does, so that a non-ASCII function name is still seen as one.
+func isWhereWordStart(c byte) bool {
+	return c == '_' || c >= 0x80 ||
+		(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+		(c >= '0' && c <= '9')
+}
+
+// isWhereWordByte reports whether c can continue an unquoted identifier.
+func isWhereWordByte(c byte) bool {
+	return isWhereWordStart(c) || c == '$'
+}
+
+// validateWhereFunctionCalls rejects any function call in a where clause's
+// residue other than an unqualified call to one of whereAllowedFunctions.
+//
+// Every opening parenthesis is examined. One that follows a word or a quoted
+// identifier is a call, with three exceptions: the word is one of
+// parenKeywords, which introduce a parenthesised expression rather than
+// call anything; the parenthesis holds a type modifier, as in
+// "::varchar(10)" or "CAST(x AS numeric(10, 2))", recognised by the name
+// following "::" or AS; or the word is an allowed function written without
+// a schema. A quoted name is never accepted outside a type, because
+// "\"table_to_xml\"(...)" is as much a call as the unquoted form, and a
+// qualified name never is either, so "pg_catalog.lower(...)" and
+// "x.in(...)" are both refused.
+//
+// Because whitespace and comments are discarded before the check, neither
+// "table_to_xml (" nor "table_to_xml/**/(" escapes it. Calls written without
+// parentheses, through attribute notation ("t.f" for "f(t)"), can only reach
+// a function taking the named table's own row type, which PostgreSQL does
+// not ship and which only a role able to create functions could add.
+func validateWhereFunctionCalls(residue string) error {
+	toks := tokeniseWhereResidue(residue)
+	for i, tok := range toks {
+		if tok.text != "(" || i == 0 {
+			continue
+		}
+		prev := toks[i-1]
+		if !prev.word && !prev.quoted {
+			continue
+		}
+
+		// Walk back over a qualified name (a.b.c) to the token before it.
+		nameStart := i - 1
+		for nameStart >= 2 && toks[nameStart-1].text == "." &&
+			(toks[nameStart-2].word || toks[nameStart-2].quoted) {
+			nameStart -= 2
+		}
+		qualified := nameStart < i-1
+		if isWhereTypeName(toks, nameStart) {
+			continue
+		}
+
+		name := strings.ToLower(prev.text)
+		if prev.word && !qualified &&
+			(parenKeywords[name] || whereAllowedFunctions[name]) {
+			continue
+		}
+
+		display := prev.text
+		if prev.quoted {
+			display = "a quoted function name"
+		} else if qualified {
+			display = "a schema-qualified call to " + prev.text
+		}
+		return fmt.Errorf(
+			"where clause rejected: function call (%s) is not "+
+				"permitted; count_rows only accepts a simple filter "+
+				"predicate against the named table, using its columns, "+
+				"literals, operators and a small set of built-in "+
+				"functions such as lower(), coalesce() and date_trunc() "+
+				"(use query_database for anything else)", display)
+	}
 	return nil
+}
+
+// isWhereTypeName reports whether the name starting at toks[start] is a type
+// name, which it is when it directly follows "::" or the AS of a CAST.
+// "character varying", "char varying", "bit varying" and "national
+// character varying" are the multi-word types that take a modifier after a
+// second word, and are recognised by stepping back over their first word.
+func isWhereTypeName(toks []whereToken, start int) bool {
+	if start >= 1 && toks[start].word &&
+		strings.EqualFold(toks[start].text, "varying") {
+		switch strings.ToLower(toks[start-1].text) {
+		case "character", "char", "bit":
+			start--
+			if start >= 1 && strings.EqualFold(toks[start-1].text, "national") {
+				start--
+			}
+		}
+	}
+	if start == 0 {
+		return false
+	}
+	before := toks[start-1]
+	return before.text == "::" ||
+		(before.word && strings.EqualFold(before.text, "as"))
 }

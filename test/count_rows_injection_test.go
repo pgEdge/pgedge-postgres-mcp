@@ -140,6 +140,31 @@ func TestCountRowsWhereClauseRejectsSubqueries(t *testing.T) {
 		}
 	})
 
+	t.Run("table-reading function is rejected", func(t *testing.T) {
+		// GHSA-v7qq-mq6v-4f63: table_to_xml takes the table name as a
+		// string literal, so neither SELECT nor TABLE appears in the
+		// residue, yet the count answers a question about pg_roles.
+		where := "table_to_xml('pg_catalog.pg_roles', true, false, '')::text LIKE '%postgres%'"
+		result := callCountRows(t, server, "pg_class", "pg_catalog", where)
+		if !result.IsError {
+			t.Fatalf("expected the function call to be rejected, got success: %+v", result)
+		}
+		if !strings.Contains(result.Content[0].Text, "function call (table_to_xml) is not permitted") {
+			t.Errorf("expected the function-call rejection message, got: %s", result.Content[0].Text)
+		}
+	})
+
+	t.Run("allowed built-in function still works", func(t *testing.T) {
+		result := callCountRows(t, server, "pg_class", "pg_catalog",
+			"lower(relname) = 'pg_class' AND relname::varchar(64) = 'pg_class'")
+		if result.IsError {
+			t.Fatalf("expected an allowed function call to succeed, got: %+v", result)
+		}
+		if !strings.Contains(result.Content[0].Text, "Count: 1") {
+			t.Errorf("expected Count: 1, got: %s", result.Content[0].Text)
+		}
+	})
+
 	t.Run("stacked query is still rejected independently", func(t *testing.T) {
 		// Confirms the pre-existing validateReadOnlyQuery guard is untouched
 		// by this change.
