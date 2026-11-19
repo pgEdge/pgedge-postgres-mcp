@@ -28,6 +28,11 @@ and this project adheres to
   arguments, such as `lower()`, `coalesce()` and `date_trunc()`. The
   1.1.0 entry below was wrong to say that calling a function in `where`
   could not read another table's contents.
+- The SQL scanner behind the read-only guard, the `count_rows` checks
+  and the write-confirmation classifier now treats non-ASCII characters
+  as PostgreSQL does in dollar-quote tags and identifiers. A tag such as
+  `$é$` previously made the scanner misread where a string literal
+  ended, which could hide code from those checks.
 
 ## [1.2.0-beta1] - 2026-11-11
 

@@ -154,6 +154,17 @@ func TestCountRowsWhereClauseRejectsSubqueries(t *testing.T) {
 		}
 	})
 
+	t.Run("non-ASCII dollar-quote tag cannot hide a function call", func(t *testing.T) {
+		// PostgreSQL accepts $é$ as a dollar-quote tag; a scanner that did
+		// not saw the quote inside it as opening a literal, hiding the call.
+		where := "$é$'$é$ IS NOT NULL AND table_to_xml($$pg_catalog.pg_roles$$, true, false, $$$$)::text " +
+			"LIKE $$%postgres%$$ AND $é$'$é$ IS NOT NULL"
+		result := callCountRows(t, server, "pg_class", "pg_catalog", where)
+		if !result.IsError {
+			t.Fatalf("expected the function call to be rejected, got success: %+v", result)
+		}
+	})
+
 	t.Run("allowed built-in function still works", func(t *testing.T) {
 		result := callCountRows(t, server, "pg_class", "pg_catalog",
 			"lower(relname) = 'pg_class' AND relname::varchar(64) = 'pg_class'")

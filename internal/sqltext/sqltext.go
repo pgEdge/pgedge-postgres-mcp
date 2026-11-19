@@ -229,8 +229,13 @@ func escapeStringStart(query string, i int) bool {
 	return i == 0 || !isIdentifierByte(query[i-1])
 }
 
+// isIdentifierByte reports whether c can continue an unquoted identifier.
+// PostgreSQL's lexer treats every byte from 0x80 to 0xFF as an identifier
+// letter (ident_start and ident_cont in scan.l), so a non-ASCII byte must
+// count here too: otherwise "éE'...'" or "é$a$" would be read as starting an
+// escape string or a dollar quote when PostgreSQL sees one identifier.
 func isIdentifierByte(c byte) bool {
-	return c == '_' || isASCIILetter(c) || isASCIIDigit(c)
+	return c == '_' || c >= 0x80 || isASCIILetter(c) || isASCIIDigit(c)
 }
 
 // dollarQuoteCanStartAt reports whether a dollar-quote tag may begin at i.
@@ -251,7 +256,11 @@ func dollarQuoteCanStartAt(query string, i int) bool {
 // dollarQuoteTag returns the opening tag of a dollar-quoted string starting at
 // i, for example "$$" or "$body$". It reports false for anything else,
 // including positional parameter references such as $1, whose digit start is
-// not a valid tag.
+// not a valid tag. As in PostgreSQL's lexer (dolq_start and dolq_cont in
+// scan.l), a tag may contain any byte from 0x80 to 0xFF. Missing that once
+// let "$é$'$é$" desynchronise this scanner from the server: PostgreSQL saw a
+// dollar-quoted string, while this scanner saw a quote opening a literal that
+// hid the code after it (GHSA-v7qq-mq6v-4f63).
 func dollarQuoteTag(query string, i int) (string, bool) {
 	j := i + 1
 	for j < len(query) {
@@ -259,7 +268,7 @@ func dollarQuoteTag(query string, i int) (string, bool) {
 		switch {
 		case c == '$':
 			return query[i : j+1], true
-		case c == '_' || isASCIILetter(c):
+		case c == '_' || c >= 0x80 || isASCIILetter(c):
 			j++
 		case isASCIIDigit(c) && j > i+1:
 			// Digits are allowed in a tag, just not as its first character.

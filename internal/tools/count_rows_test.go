@@ -139,6 +139,9 @@ func TestValidateCountRowsWhereClause_RejectsFunctionCalls(t *testing.T) {
 		"xmlexists('//x' PASSING BY VALUE table_to_xml('c', true, false, ''))",
 		"1 OPERATOR(pg_catalog.=) 1",
 		"like('a', 'b')",
+		// A non-ASCII dollar-quote tag that PostgreSQL accepts must not
+		// desynchronise the scanner and hide the call from it.
+		"$é$'$é$ IS NOT NULL AND table_to_xml($$secret$$,true,false,$$$$)::text LIKE $$%hunter%$$ AND $é$'$é$ IS NOT NULL",
 	}
 
 	for _, where := range cases {

@@ -20,6 +20,24 @@ func TestStrip(t *testing.T) {
 		wantBare    string
 	}{
 		{
+			name:        "dollar quote with a non-ASCII tag is blanked",
+			query:       "SELECT $é$it's$é$, f()",
+			wantResidue: "SELECT $é$$é$, f()",
+			wantBare:    "SELECT $é$it's$é$, f()",
+		},
+		{
+			name:        "non-ASCII byte before $ continues an identifier",
+			query:       "SELECT 1 AS é$a$, 'x' $a$",
+			wantResidue: "SELECT 1 AS é$a$, '' $a$",
+			wantBare:    "SELECT 1 AS é$a$, 'x' $a$",
+		},
+		{
+			name:        "non-ASCII byte before E continues an identifier",
+			query:       `SELECT éE'\', f()`,
+			wantResidue: "SELECT éE'', f()",
+			wantBare:    `SELECT éE'\', f()`,
+		},
+		{
 			name:        "plain statement is unchanged",
 			query:       "SELECT 1",
 			wantResidue: "SELECT 1",
