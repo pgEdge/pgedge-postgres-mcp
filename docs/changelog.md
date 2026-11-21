@@ -16,6 +16,14 @@ and this project adheres to
   that hash, although it still removes a token whose ID it equals. The
   `-list-tokens` option no longer panics on a token file holding a hash
   shorter than 12 characters; it shows such a hash in full.
+- The default Anthropic model is now `claude-sonnet-5-5`, replacing
+  `claude-sonnet-4-5`, which Anthropic retired on November 30, 2026, so
+  installations using the default could no longer reach the model. The
+  examples and docs that still named `claude-sonnet-4-20250514`,
+  retired on June 15, 2026, now use `claude-sonnet-5-5` too.
+- The default OpenAI model for the CLI chat client is now
+  `gpt-6-luna`, replacing `gpt-4o`, which OpenAI shuts down on
+  January 14, 2027.
 
 ## [1.2.0] - 2026-12-01
 
