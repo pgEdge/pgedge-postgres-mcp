@@ -355,49 +355,13 @@ To avoid rate limits (30,000 input tokens/minute):
 				return mcp.NewToolError("Missing or invalid 'query' parameter")
 			}
 
-			// Parse query for connection string and intent
-			queryCtx := database.ParseQueryForConnection(query)
-
-			// Determine which connection to use
+			// Queries always run on the caller's current connection. An
+			// inline connection string ("... at postgres://host/db") was once
+			// honoured here, but it connected with the server process's
+			// ambient credentials and bypassed the database access controls
+			// (GHSA-cjg3-xx5r-ffjf); select_database_connection is the
+			// supported way to switch between configured databases.
 			connStr := dbClient.GetDefaultConnection()
-			var connectionMessage string
-
-			// Handle connection string changes
-			if queryCtx.ConnectionString != "" {
-				if queryCtx.SetAsDefault {
-					// User wants to set a new default connection
-					err := dbClient.SetDefaultConnection(queryCtx.ConnectionString)
-					if err != nil {
-						return mcp.NewToolError(fmt.Sprintf("Failed to set default connection to %s: %v", database.SanitizeConnStr(queryCtx.ConnectionString), err))
-					}
-
-					return mcp.NewToolSuccess(fmt.Sprintf("Successfully set default database connection to:\n%s\n\nMetadata loaded: %d tables/views available.",
-						database.SanitizeConnStr(queryCtx.ConnectionString),
-						len(dbClient.GetMetadata())))
-				} else {
-					// Temporary connection for this query only
-					err := dbClient.ConnectTo(queryCtx.ConnectionString)
-					if err != nil {
-						return mcp.NewToolError(fmt.Sprintf("Failed to connect to %s: %v", database.SanitizeConnStr(queryCtx.ConnectionString), err))
-					}
-
-					// Load metadata if needed
-					if !dbClient.IsMetadataLoadedFor(queryCtx.ConnectionString) {
-						err = dbClient.LoadMetadataFor(queryCtx.ConnectionString)
-						if err != nil {
-							return mcp.NewToolError(fmt.Sprintf("Failed to load metadata from %s: %v", database.SanitizeConnStr(queryCtx.ConnectionString), err))
-						}
-					}
-
-					connStr = queryCtx.ConnectionString
-					connectionMessage = fmt.Sprintf("Using connection: %s\n\n", database.SanitizeConnStr(connStr))
-				}
-			}
-
-			// If the cleaned query is empty (e.g., just a connection command), we're done
-			if strings.TrimSpace(queryCtx.CleanedQuery) == "" {
-				return mcp.NewToolSuccess("Connection command executed successfully. No query to run.")
-			}
 
 			// Wait for metadata to load for the target connection
 			if !dbClient.IsMetadataLoadedFor(connStr) {
@@ -406,8 +370,7 @@ To avoid rate limits (30,000 input tokens/minute):
 				}
 			}
 
-			// Use the cleaned query as SQL
-			sqlQuery := strings.TrimSpace(queryCtx.CleanedQuery)
+			sqlQuery := strings.TrimSpace(query)
 
 			// Block queries that attempt to tamper with read-only
 			// transaction settings when writes are not allowed
@@ -521,15 +484,9 @@ To avoid rate limits (30,000 input tokens/minute):
 			ctx := context.Background()
 			pool := dbClient.GetPoolFor(connStr)
 			if pool == nil {
-				// An ad-hoc connection string the caller supplied inline is
-				// echoed back sanitized (they already know what they typed);
-				// otherwise show the configured display name, never the raw
-				// default connection's host (issue #187).
-				display := dbClient.DisplayName()
-				if queryCtx.ConnectionString != "" {
-					display = database.SanitizeConnStr(connStr)
-				}
-				return mcp.NewToolError(fmt.Sprintf("Connection pool not found for: %s", display))
+				// Show the configured display name, never the raw default
+				// connection's host (issue #187).
+				return mcp.NewToolError(fmt.Sprintf("Connection pool not found for: %s", dbClient.DisplayName()))
 			}
 
 			// Begin the transaction with its access mode set on the BEGIN
@@ -591,7 +548,7 @@ To avoid rate limits (30,000 input tokens/minute):
 			if useExtendedProtocol {
 				rows, err := tx.Query(ctx, sqlQuery)
 				if err != nil {
-					errMsg := fmt.Sprintf("%sSQL Query:\n%s\n\nError executing query: %v", connectionMessage, sqlQuery, err)
+					errMsg := fmt.Sprintf("SQL Query:\n%s\n\nError executing query: %v", sqlQuery, err)
 					return mcp.NewToolError(errMsg)
 				}
 				defer rows.Close()
@@ -633,7 +590,7 @@ To avoid rate limits (30,000 input tokens/minute):
 			} else {
 				tag, err := tx.Exec(ctx, sqlQuery)
 				if err != nil {
-					errMsg := fmt.Sprintf("%sSQL Query:\n%s\n\nError executing statement: %v", connectionMessage, sqlQuery, err)
+					errMsg := fmt.Sprintf("SQL Query:\n%s\n\nError executing statement: %v", sqlQuery, err)
 					return mcp.NewToolError(errMsg)
 				}
 				commandTag = tag.String()
@@ -667,12 +624,8 @@ To avoid rate limits (30,000 input tokens/minute):
 
 			var sb strings.Builder
 
-			// Always show current database context (unless already shown via connection message)
-			if connectionMessage == "" {
-				fmt.Fprintf(&sb, "Database: %s\n\n", dbClient.DisplayName())
-			} else {
-				sb.WriteString(connectionMessage)
-			}
+			// Always show the current database context
+			fmt.Fprintf(&sb, "Database: %s\n\n", dbClient.DisplayName())
 
 			fmt.Fprintf(&sb, "SQL Query:\n%s\n\n", sqlQuery)
 

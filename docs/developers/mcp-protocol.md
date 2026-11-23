@@ -443,33 +443,12 @@ For token management, see [Authentication Guide](../guide/authentication.md).
 
 ### Multi-Database Support
 
-The `query_database` tool supports querying multiple databases:
-
-**Temporary connection**:
-```json
-{
-  "method": "tools/call",
-  "params": {
-    "name": "query_database",
-    "arguments": {
-      "query": "Show users at postgres://otherhost/otherdb"
-    }
-  }
-}
-```
-
-**Change default connection**:
-```json
-{
-  "method": "tools/call",
-  "params": {
-    "name": "query_database",
-    "arguments": {
-      "query": "set default database to postgres://newhost/newdb"
-    }
-  }
-}
-```
+The `query_database` tool always runs against the session's current
+database, and it does not accept a connection string inside the query.
+Clients switch between configured databases through the CLI or web
+client selector, or the LLM uses `select_database_connection` when
+`llm_connection_selection` is enabled. See
+[Configuring Multiple Databases](../guide/multiple_db_config.md).
 
 ### Read-Only Transaction Enforcement
 

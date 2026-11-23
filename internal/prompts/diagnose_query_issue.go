@@ -91,7 +91,8 @@ Step 4: Sample Data Check
 
 Step 5: Common Issues Checklist
 □ Wrong database connected
-  → Solution: Use 'set default database to postgres://...' to switch
+  → Solution: Use select_database_connection, where available, or ask
+    the user to switch databases in their client
 
 □ Table name misspelled or wrong schema
   → Solution: Check get_schema_info output for correct name
