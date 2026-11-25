@@ -18,6 +18,11 @@ and this project adheres to
   one-off step to create the role; see the upgrade note in
   `README-DOCKER.md`. The `claude-try-it` installers now publish the demo
   database on `127.0.0.1` only.
+- All built-in tools now advertise MCP tool annotations; previously
+  only `query_database` did. The remaining built-in tools declare
+  `readOnlyHint`, and those that call an external embedding provider
+  (`generate_embedding`, `similarity_search` and
+  `search_knowledgebase`) also declare `openWorldHint`.
 
 ### Fixed
 
