@@ -831,9 +831,6 @@ func TestExecuteResourceQuery_StaleMetadataReloads(t *testing.T) {
 	if err := client.ConnectTo(connStr); err != nil {
 		t.Fatalf("ConnectTo failed: %v", err)
 	}
-	if err := client.SetDefaultConnection(connStr); err != nil {
-		t.Fatalf("SetDefaultConnection failed: %v", err)
-	}
 	if err := client.LoadMetadataFor(connStr); err != nil {
 		t.Fatalf("LoadMetadataFor failed: %v", err)
 	}
