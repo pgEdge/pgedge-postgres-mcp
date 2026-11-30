@@ -25,14 +25,22 @@ and this project adheres to
   passed the subquery check added in 1.1.0 (GHSA-v7qq-mq6v-4f63). The
   parameter now rejects every function call except an unqualified call
   to a small set of built-in functions that only transform their
-  arguments, such as `lower()`, `coalesce()` and `date_trunc()`. The
-  1.1.0 entry below was wrong to say that calling a function in `where`
-  could not read another table's contents.
+  arguments, such as `lower()`, `coalesce()` and `date_trunc()`. A
+  call written in attribute notation, such as `('x').f` or `a[1].f`, is
+  rejected too. The count now also runs with `standard_conforming_strings`
+  on, so a role or database that turns it off cannot change where a
+  string literal ends. The 1.1.0 entry below was wrong to say that
+  calling a function in `where` could not read another table's contents.
 - The SQL scanner behind the read-only guard, the `count_rows` checks
   and the write-confirmation classifier now treats non-ASCII characters
   as PostgreSQL does in dollar-quote tags and identifiers. A tag such as
   `$é$` previously made the scanner misread where a string literal
   ended, which could hide code from those checks.
+- The same scanner now ends a `--` comment at a carriage return as well
+  as a line feed, and treats a vertical tab as whitespace, as PostgreSQL
+  does. Previously, text after a lone carriage return was read as part
+  of the comment, and a vertical tab could separate a keyword or
+  function name from what followed without the checks noticing.
 
 ## [1.2.0-beta1] - 2026-11-11
 

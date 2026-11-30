@@ -165,6 +165,36 @@ func TestCountRowsWhereClauseRejectsSubqueries(t *testing.T) {
 		}
 	})
 
+	t.Run("attribute notation call is rejected", func(t *testing.T) {
+		// PostgreSQL runs ('x').f as f('x'), so no parenthesis follows
+		// the function name.
+		result := callCountRows(t, server, "pg_class", "pg_catalog",
+			"('server_version').current_setting IS NOT NULL")
+		if !result.IsError {
+			t.Fatalf("expected attribute notation to be rejected, got success: %+v", result)
+		}
+		if !strings.Contains(result.Content[0].Text, "attribute notation .current_setting") {
+			t.Errorf("expected the attribute notation rejection message, got: %s", result.Content[0].Text)
+		}
+	})
+
+	t.Run("carriage return cannot hide a function call in a comment", func(t *testing.T) {
+		// PostgreSQL ends a -- comment at \r, so the call after it runs.
+		where := "1=1 --\r AND table_to_xml('pg_catalog.pg_roles', true, false, '')::text LIKE '%postgres%'"
+		result := callCountRows(t, server, "pg_class", "pg_catalog", where)
+		if !result.IsError {
+			t.Fatalf("expected the function call to be rejected, got success: %+v", result)
+		}
+	})
+
+	t.Run("vertical tab cannot separate a function name from its parenthesis", func(t *testing.T) {
+		where := "table_to_xml\v('pg_catalog.pg_roles', true, false, '')::text LIKE '%postgres%'"
+		result := callCountRows(t, server, "pg_class", "pg_catalog", where)
+		if !result.IsError {
+			t.Fatalf("expected the function call to be rejected, got success: %+v", result)
+		}
+	})
+
 	t.Run("allowed built-in function still works", func(t *testing.T) {
 		result := callCountRows(t, server, "pg_class", "pg_catalog",
 			"lower(relname) = 'pg_class' AND relname::varchar(64) = 'pg_class'")
@@ -184,6 +214,39 @@ func TestCountRowsWhereClauseRejectsSubqueries(t *testing.T) {
 			t.Fatalf("expected the stacked query to be rejected, got success: %+v", result)
 		}
 	})
+}
+
+// TestCountRowsForcesStandardConformingStrings confirms that count_rows
+// reads its where clause with standard_conforming_strings on even when the
+// connection has it off. The where-clause checks scan literals as the
+// default setting does; with it off, a backslash in a plain literal would
+// end the literal somewhere else at the server, hiding code from them.
+//
+// The server is started with PGOPTIONS turning the setting off for its own
+// connections only, so nothing in the database is changed. 'a\b' and
+// E'a\\b' are equal only when the plain literal's backslash is ordinary.
+func TestCountRowsForcesStandardConformingStrings(t *testing.T) {
+	connString := os.Getenv("TEST_PGEDGE_POSTGRES_CONNECTION_STRING")
+	if connString == "" {
+		t.Skip("TEST_PGEDGE_POSTGRES_CONNECTION_STRING not set")
+	}
+	t.Setenv("PGOPTIONS", "-c standard_conforming_strings=off")
+
+	server, err := StartMCPServer(t, connString, "dummy-key-for-testing")
+	if err != nil {
+		t.Fatalf("failed to start server: %v", err)
+	}
+	defer func() { _ = server.Close() }()
+
+	result := callCountRows(t, server, "pg_class", "pg_catalog",
+		`relname = 'pg_class' AND 'a\b' = E'a\\b'`)
+	if result.IsError {
+		t.Fatalf("expected the count to succeed, got: %+v", result)
+	}
+	if !strings.Contains(result.Content[0].Text, "Count: 1") {
+		t.Errorf("expected Count: 1 with standard_conforming_strings forced on, got: %s",
+			result.Content[0].Text)
+	}
 }
 
 func assertMentionsSubquery(t *testing.T, result countRowsResult) {

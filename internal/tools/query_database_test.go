@@ -965,6 +965,18 @@ func TestValidateReadOnlyQuery(t *testing.T) {
 			errContains: "set_config",
 		},
 		{
+			// scan.l ends a line comment at a carriage return too, so the
+			// SET after it is code and must be seen.
+			name:        "carriage return ends a comment hiding a setting change",
+			query:       "SELECT 1 --\r; SET default_transaction_read_only = off",
+			errContains: "multiple SQL statements",
+		},
+		{
+			name:        "vertical tab between READ and WRITE",
+			query:       "SET TRANSACTION READ\vWRITE",
+			errContains: "read-write",
+		},
+		{
 			name:        "schema-qualified pg_catalog.set_config",
 			query:       "SELECT pg_catalog.set_config('some_other_setting', 'value', false)",
 			errContains: "set_config",

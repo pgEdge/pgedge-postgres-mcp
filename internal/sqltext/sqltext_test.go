@@ -68,6 +68,20 @@ func TestStrip(t *testing.T) {
 			wantBare:    "SELECT 1  \n",
 		},
 		{
+			// scan.l ends a "--" comment at \r as well as \n, so the code
+			// after a lone carriage return is code, not part of the comment.
+			name:        "carriage return ends a line comment",
+			query:       "1=1 --\r AND f()",
+			wantResidue: "1=1  \r AND f()",
+			wantBare:    "1=1  \r AND f()",
+		},
+		{
+			name:        "vertical tab becomes a space",
+			query:       "READ\vWRITE 'a\vb'",
+			wantResidue: "READ WRITE ''",
+			wantBare:    "READ WRITE 'a\vb'",
+		},
+		{
 			name:        "block comment becomes a separator",
 			query:       "SEL/* hidden */ECT 1",
 			wantResidue: "SEL ECT 1",
@@ -202,6 +216,7 @@ func TestHasMultipleStatements(t *testing.T) {
 		{"SELECT 1", false},
 		{"SELECT 1;", false},
 		{"SELECT 1;  \n", false},
+		{"SELECT 1;\f\v\r\t", false},
 		{"SELECT 1; SELECT 2", true},
 		{"SELECT 1; COMMIT; SET x = 1", true},
 		{"", false},
@@ -214,5 +229,16 @@ func TestHasMultipleStatements(t *testing.T) {
 					tt.residue, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestIsSpace(t *testing.T) {
+	// The space class in PostgreSQL's scan.l: [ \t\n\r\f\v].
+	for c := 0; c < 256; c++ {
+		want := c == ' ' || c == '\t' || c == '\n' || c == '\r' ||
+			c == '\f' || c == '\v'
+		if got := IsSpace(byte(c)); got != want {
+			t.Errorf("IsSpace(%#x) = %v, want %v", c, got, want)
+		}
 	}
 }

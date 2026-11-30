@@ -62,6 +62,12 @@ func TestValidateCountRowsWhereClause_AllowsSimplePredicates(t *testing.T) {
 		"status NOT IN ('a') AND (deleted_at IS NULL OR (archived))",
 		"created_at > now() - interval '1 day'",
 		"created_at > CURRENT_DATE",
+		// A dot after a bracket that is not attribute notation, and a
+		// subscript on its own.
+		"(price) > .5",
+		"tags[1] = 'x' AND price * (1 + .5) > 10",
+		// Vertical tab and carriage return are whitespace, as in scan.l.
+		"status\v=\v'a' --\r AND id > 0",
 	}
 
 	for _, where := range cases {
@@ -97,6 +103,8 @@ func TestValidateCountRowsWhereClause_RejectsSubqueries(t *testing.T) {
 		"(TABLE secret_table) = true",
 		"1=1 AND (TABLE secret_table) IS NOT NULL",
 		"1 = (table secret_table limit 1)",
+		// A carriage return ends a line comment, exposing the subquery.
+		"1=1 --\r AND (SELECT 1 FROM secret_table) IS NOT NULL",
 	}
 
 	for _, where := range cases {
@@ -142,6 +150,21 @@ func TestValidateCountRowsWhereClause_RejectsFunctionCalls(t *testing.T) {
 		// A non-ASCII dollar-quote tag that PostgreSQL accepts must not
 		// desynchronise the scanner and hide the call from it.
 		"$é$'$é$ IS NOT NULL AND table_to_xml($$secret$$,true,false,$$$$)::text LIKE $$%hunter%$$ AND $é$'$é$ IS NOT NULL",
+		// Attribute notation: PostgreSQL runs (x).f and a[n].f as f(x)
+		// and f(a[n]), with no parenthesis after the name.
+		"('server_version').current_setting LIKE '18%'",
+		"('server_version') . current_setting LIKE '18%'",
+		"('server_version')./**/current_setting LIKE '18%'",
+		`('server_version')."current_setting" LIKE '18%'`,
+		"(ARRAY['server_version'])[1].current_setting LIKE '18%'",
+		"(16385::oid).lo_get = 'x'::bytea",
+		"(0.1::float8).pg_sleep IS NULL",
+		// A carriage return ends a line comment in PostgreSQL, so what
+		// follows it is code.
+		"1=1 --\r AND table_to_xml('customers', true, false, '')::text LIKE '%x%'",
+		// A vertical tab is whitespace between a name and its parenthesis.
+		"table_to_xml\v('customers', true, false, '') IS NOT NULL",
+		"query_to_xml\v('select 1', true, false, '') IS NOT NULL",
 	}
 
 	for _, where := range cases {

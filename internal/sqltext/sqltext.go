@@ -42,6 +42,11 @@ import "strings"
 // under standard_conforming_strings, which is the default, so treating it as
 // an escape there would run the literal past its real end and hide the code
 // that follows.
+//
+// A vertical tab outside a literal is written to both forms as a space.
+// PostgreSQL's lexer treats it as whitespace (see IsSpace), but Go's regexp
+// \s does not match it, so left in place it would let "READ\vWRITE" slip
+// past a pattern written as READ\s+WRITE.
 func Strip(query string) (residue string, bare string) {
 	var res, bar strings.Builder
 	res.Grow(len(query))
@@ -85,6 +90,11 @@ func Strip(query string) (residue string, bare string) {
 			bar.WriteByte(query[i])
 			i++
 
+		case query[i] == '\v':
+			res.WriteByte(' ')
+			bar.WriteByte(' ')
+			i++
+
 		default:
 			res.WriteByte(query[i])
 			bar.WriteByte(query[i])
@@ -99,7 +109,22 @@ func Strip(query string) (residue string, bare string) {
 // statement. Trailing separators are ignored so that a single statement
 // written with a terminating semicolon is accepted.
 func HasMultipleStatements(residue string) bool {
-	return strings.Contains(strings.TrimRight(residue, "; \t\r\n"), ";")
+	return strings.Contains(strings.TrimRight(residue, ";"+spaceChars), ";")
+}
+
+// spaceChars holds the bytes PostgreSQL's lexer treats as whitespace: the
+// space class in src/backend/parser/scan.l, [ \t\n\r\f\v]. Vertical tab
+// joined that class in PostgreSQL 17. It is counted here for every server
+// version, because the checks built on this package are safer splitting a
+// token in two than reading two tokens as one: "table_to_xml\v(" must still
+// be seen as a name followed by a parenthesis.
+const spaceChars = " \t\n\r\f\v"
+
+// IsSpace reports whether c is whitespace to PostgreSQL's lexer. Code that
+// splits a statement into tokens must use this rather than its own list, so
+// that the scanners cannot drift apart from each other or from the server.
+func IsSpace(c byte) bool {
+	return strings.IndexByte(spaceChars, c) >= 0
 }
 
 // writeNoiseSeparator writes a single space to both builders, in place of a
@@ -112,9 +137,13 @@ func writeNoiseSeparator(res, bar *strings.Builder) {
 
 // skipLineCommentBody returns the index just past a "--" line comment
 // starting at i: the position of the next newline, or the end of the
-// string if the comment runs to the end of it.
+// string if the comment runs to the end of it. As in scan.l, where a
+// comment is "--" followed by any run of bytes other than \n and \r, a
+// carriage return ends the comment as well as a line feed. Ending it only
+// at \n would hide everything after a lone \r from the checks, whilst the
+// server runs it as code.
 func skipLineCommentBody(query string, i int) int {
-	if end := strings.IndexByte(query[i:], '\n'); end >= 0 {
+	if end := strings.IndexAny(query[i:], "\n\r"); end >= 0 {
 		return i + end
 	}
 	return len(query)

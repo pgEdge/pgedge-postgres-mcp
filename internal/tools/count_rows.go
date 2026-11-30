@@ -21,6 +21,7 @@ import (
 	"pgedge-postgres-mcp/internal/database"
 	"pgedge-postgres-mcp/internal/logging"
 	"pgedge-postgres-mcp/internal/mcp"
+	"pgedge-postgres-mcp/internal/sqltext"
 )
 
 // CountRowsTool creates the count_rows tool for lightweight row counting
@@ -176,6 +177,19 @@ Use count_rows to efficiently determine data volume:
 				}
 			}()
 
+			// The where-clause checks scan string literals the way
+			// PostgreSQL does with standard_conforming_strings on, where a
+			// backslash in '...' is an ordinary character. A role or
+			// database that sets it off would make the server end a literal
+			// somewhere other than where the checks think it ends, and
+			// whatever lies between would be run as code without having
+			// been checked, so it is forced on for this transaction.
+			if whereClause != "" {
+				if _, err := tx.Exec(ctx, "SET LOCAL standard_conforming_strings = on"); err != nil {
+					return mcp.NewToolError(fmt.Sprintf("Failed to set standard_conforming_strings: %v", err))
+				}
+			}
+
 			var count int64
 			err = tx.QueryRow(ctx, sqlQuery).Scan(&count)
 			if err != nil {
@@ -329,14 +343,15 @@ type whereToken struct {
 
 // tokeniseWhereResidue splits the residue produced by stripSQLNoise into
 // words, quoted-identifier and string-literal placeholders, and single
-// punctuation characters, discarding whitespace. "::" is kept as one token.
+// punctuation characters, discarding whitespace as sqltext.IsSpace defines
+// it. "::" is kept as one token.
 func tokeniseWhereResidue(residue string) []whereToken {
 	var toks []whereToken
 	i := 0
 	for i < len(residue) {
 		c := residue[i]
 		switch {
-		case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f':
+		case sqltext.IsSpace(c):
 			i++
 		case isWhereWordStart(c):
 			j := i + 1
@@ -388,13 +403,28 @@ func isWhereWordByte(c byte) bool {
 // "x.in(...)" are both refused.
 //
 // Because whitespace and comments are discarded before the check, neither
-// "table_to_xml (" nor "table_to_xml/**/(" escapes it. Calls written without
-// parentheses, through attribute notation ("t.f" for "f(t)"), can only reach
-// a function taking the named table's own row type, which PostgreSQL does
-// not ship and which only a role able to create functions could add.
+// "table_to_xml (" nor "table_to_xml/**/(" escapes it.
+//
+// PostgreSQL also accepts a call written in attribute notation, "x.f" for
+// "f(x)", which has no parenthesis after the name. After a parenthesised
+// expression or a subscript it applies to any value, so
+// "('server_version').current_setting" is current_setting('server_version')
+// and "arr[1].f" is f(arr[1]); a name, or a quoted name, after ")." or "]."
+// is therefore always refused, even though that also refuses a field
+// selection such as "(composite_col).field". After a plain name the dot is
+// read as a qualified column reference instead: "col.f" fails with "missing
+// FROM-clause entry", and "tablename.f" can only call a function taking that
+// table's row, a record or a polymorphic argument, such as row_to_json(),
+// which sees nothing beyond the row being counted.
 func validateWhereFunctionCalls(residue string) error {
 	toks := tokeniseWhereResidue(residue)
 	for i, tok := range toks {
+		if tok.text == "." {
+			if err := checkWhereAttributeNotation(toks, i); err != nil {
+				return err
+			}
+			continue
+		}
 		if tok.text != "(" || i == 0 {
 			continue
 		}
@@ -426,15 +456,42 @@ func validateWhereFunctionCalls(residue string) error {
 		} else if qualified {
 			display = "a schema-qualified call to " + prev.text
 		}
-		return fmt.Errorf(
-			"where clause rejected: function call (%s) is not "+
-				"permitted; count_rows only accepts a simple filter "+
-				"predicate against the named table, using its columns, "+
-				"literals, operators and a small set of built-in "+
-				"functions such as lower(), coalesce() and date_trunc() "+
-				"(use query_database for anything else)", display)
+		return whereFunctionCallError(display)
 	}
 	return nil
+}
+
+// checkWhereAttributeNotation rejects the "." at toks[i] when it applies a
+// name to a parenthesised expression or a subscript, as in "(x).f" or
+// "a[1].f", which PostgreSQL runs as the function call f(x) or f(a[1]).
+func checkWhereAttributeNotation(toks []whereToken, i int) error {
+	if i == 0 || i+1 >= len(toks) {
+		return nil
+	}
+	if before := toks[i-1].text; before != ")" && before != "]" {
+		return nil
+	}
+	next := toks[i+1]
+	if !next.word && !next.quoted {
+		return nil
+	}
+	display := "attribute notation ." + next.text
+	if next.quoted {
+		display = "attribute notation with a quoted name"
+	}
+	return whereFunctionCallError(display)
+}
+
+// whereFunctionCallError returns the error reported for a function call
+// that a where clause may not make, describing the call as display.
+func whereFunctionCallError(display string) error {
+	return fmt.Errorf(
+		"where clause rejected: function call (%s) is not "+
+			"permitted; count_rows only accepts a simple filter "+
+			"predicate against the named table, using its columns, "+
+			"literals, operators and a small set of built-in "+
+			"functions such as lower(), coalesce() and date_trunc() "+
+			"(use query_database for anything else)", display)
 }
 
 // isWhereTypeName reports whether the name starting at toks[start] is a type

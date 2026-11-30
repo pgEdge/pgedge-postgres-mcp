@@ -73,8 +73,10 @@ The permitted functions include `lower`, `upper`, `length`, `trim`,
 `substring`, `coalesce`, `nullif`, `round`, `now`, `date_trunc`,
 `extract`, and `to_char`. A schema-qualified or quoted function name is
 always rejected; casts and type modifiers such as `::varchar(10)` remain
-available. Use `query_database` for a condition that needs anything
-else.
+available. PostgreSQL also runs `(expression).name` as a call to the
+function `name`, so the server rejects a name after `).` or `].`; this
+also rejects a field selection such as `(composite_column).field`. Use
+`query_database` for a condition that needs anything else.
 
 **Examples**
 
