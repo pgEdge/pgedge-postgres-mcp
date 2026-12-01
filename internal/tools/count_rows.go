@@ -374,6 +374,54 @@ func tokeniseWhereResidue(residue string) []whereToken {
 	return toks
 }
 
+// dropUEscapeClauses removes every UESCAPE clause, the keyword and the
+// string literal after it, from toks. PostgreSQL's parser attaches
+// "UESCAPE '!'" to the U&"..." identifier or U&'...' string before it, so
+// U&"table_to_xml" UESCAPE '!'(...) is a call to table_to_xml. Left in
+// place, the clause's literal would sit between the quoted name and its
+// parenthesis and hide the call from validateWhereFunctionCalls.
+func dropUEscapeClauses(toks []whereToken) []whereToken {
+	out := make([]whereToken, 0, len(toks))
+	for i := 0; i < len(toks); i++ {
+		if toks[i].word && strings.EqualFold(toks[i].text, "uescape") &&
+			i+2 < len(toks) && toks[i+1].text == "'" && toks[i+2].text == "'" {
+			i += 2
+			continue
+		}
+		out = append(out, toks[i])
+	}
+	return out
+}
+
+// isWherePatternOperator reports whether the LIKE or ILIKE at toks[i] is the
+// pattern-matching operator rather than a call to the pg_catalog function of
+// the same name. It is the operator when an operand comes before it,
+// optionally followed by NOT, as in "name LIKE ('A%')" or "name NOT ILIKE
+// ('a%')"; at the start of the clause, or after an operator, a comma, an
+// opening parenthesis or a keyword, it is a call. The parenthesis after the
+// operator is still scanned, so a disallowed call inside it is refused.
+func isWherePatternOperator(toks []whereToken, i int) bool {
+	name := strings.ToLower(toks[i].text)
+	if name != "like" && name != "ilike" {
+		return false
+	}
+	j := i - 1
+	if j >= 0 && toks[j].word && strings.EqualFold(toks[j].text, "not") {
+		j--
+	}
+	if j < 0 {
+		return false
+	}
+	switch p := toks[j]; {
+	case p.quoted:
+		return true
+	case p.word:
+		return !parenKeywords[strings.ToLower(p.text)]
+	default:
+		return p.text == "'" || p.text == ")" || p.text == "]"
+	}
+}
+
 // isWhereWordStart reports whether c can begin an unquoted identifier or a
 // number. Non-ASCII bytes are treated as identifier characters, as
 // PostgreSQL does, so that a non-ASCII function name is still seen as one.
@@ -417,7 +465,7 @@ func isWhereWordByte(c byte) bool {
 // table's row, a record or a polymorphic argument, such as row_to_json(),
 // which sees nothing beyond the row being counted.
 func validateWhereFunctionCalls(residue string) error {
-	toks := tokeniseWhereResidue(residue)
+	toks := dropUEscapeClauses(tokeniseWhereResidue(residue))
 	for i, tok := range toks {
 		if tok.text == "." {
 			if err := checkWhereAttributeNotation(toks, i); err != nil {
@@ -446,7 +494,8 @@ func validateWhereFunctionCalls(residue string) error {
 
 		name := strings.ToLower(prev.text)
 		if prev.word && !qualified &&
-			(parenKeywords[name] || whereAllowedFunctions[name]) {
+			(parenKeywords[name] || whereAllowedFunctions[name] ||
+				isWherePatternOperator(toks, i-1)) {
 			continue
 		}
 

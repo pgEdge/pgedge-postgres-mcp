@@ -22,6 +22,16 @@ func TestValidateCountRowsWhereClause_AllowsSimplePredicates(t *testing.T) {
 		"created_at > '2024-01-01'",
 		"status = 'active' AND created_at > '2024-01-01'",
 		"status IN ('a', 'b', 'c')",
+		// LIKE and ILIKE with a parenthesised pattern are the operators,
+		// not calls to the like() and ilike() functions.
+		"name LIKE ('A%')",
+		"name ILIKE ('a%')",
+		"name NOT LIKE ('A%')",
+		`"Name" ILIKE ('a%')`,
+		"lower(name) LIKE ('a%')",
+		"'abc' LIKE ('a%')",
+		// A Unicode-escaped column name with a UESCAPE clause.
+		`U&"st!0061tus" UESCAPE '!' = 'x'`,
 		"name LIKE 'A%'",
 		"price BETWEEN 10 AND 100",
 		"deleted_at IS NULL",
@@ -137,6 +147,16 @@ func TestValidateCountRowsWhereClause_RejectsFunctionCalls(t *testing.T) {
 		// Quoted and Unicode-escaped function names.
 		`"table_to_xml"('customers', true, false, '') IS NOT NULL`,
 		`U&"table_to_xml"('customers', true, false, '') IS NOT NULL`,
+		// A UESCAPE clause belongs to the identifier before it, so its
+		// literal must not hide the parenthesis that follows.
+		`U&"table_to_xml" UESCAPE '!'('pg_catalog.pg_roles', true, false, '')::text LIKE '%postgres%'`,
+		`U&"table_to_xml"/**/uescape/**/'!'('customers', true, false, '') IS NOT NULL`,
+		`U&"t!0061ble_to_xml" UESCAPE '!'('customers', true, false, '') IS NOT NULL`,
+		// A call nested in the pattern operand of LIKE, and like() called
+		// as a function rather than used as an operator.
+		"name LIKE (table_to_xml('customers', true, false, '')::text)",
+		"NOT like('a', 'b')",
+		"1 = 1 AND like('a', 'b')",
 		// Nested inside an allowed function or after a type name.
 		"lower(table_to_xml('customers', true, false, '')::text) LIKE '%x%'",
 		"id::int IS DISTINCT FROM length(table_to_xml('c', true, false, '')::text)",
