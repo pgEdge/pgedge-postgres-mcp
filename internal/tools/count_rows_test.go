@@ -25,6 +25,8 @@ func TestValidateCountRowsWhereClause_AllowsSimplePredicates(t *testing.T) {
 		// LIKE and ILIKE with a parenthesised pattern are the operators,
 		// not calls to the like() and ilike() functions.
 		"name LIKE ('A%')",
+		// Decimal numbers are not dotted names.
+		"price > 9.99 AND weight < 0.5",
 		"name ILIKE ('a%')",
 		"name NOT LIKE ('A%')",
 		`"Name" ILIKE ('a%')`,
@@ -182,6 +184,13 @@ func TestValidateCountRowsWhereClause_RejectsFunctionCalls(t *testing.T) {
 		`('server_version')."current_setting" LIKE '18%'`,
 		"(ARRAY['server_version'])[1].current_setting LIKE '18%'",
 		"(16385::oid).lo_get = 'x'::bytea",
+		// After a table name, PostgreSQL runs t.f as f(t) when t has no
+		// column f, which can call a function that reads another table.
+		"orders.leak = 'x'",
+		"public.orders.leak IS NOT NULL",
+		`"orders".leak = 'x'`,
+		`orders."leak" = 'x'`,
+		"orders . leak = 'x'",
 		"(0.1::float8).pg_sleep IS NULL",
 		// A carriage return ends a line comment in PostgreSQL, so what
 		// follows it is code.

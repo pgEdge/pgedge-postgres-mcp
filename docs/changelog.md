@@ -27,7 +27,9 @@ and this project adheres to
   to a small set of built-in functions that only transform their
   arguments, such as `lower()`, `coalesce()` and `date_trunc()`. A
   call written in attribute notation, such as `('x').f` or `a[1].f`, is
-  rejected too. The count now also runs with `standard_conforming_strings`
+  rejected too, as is any dotted name such as `orders.status`, which
+  PostgreSQL can run as a function call; write column names
+  unqualified. The count now also runs with `standard_conforming_strings`
   on, so a role or database that turns it off cannot change where a
   string literal ends. The 1.1.0 entry below was wrong to say that
   calling a function in `where` could not read another table's contents.

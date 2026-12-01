@@ -440,11 +440,12 @@ func isWhereWordByte(c byte) bool {
 // "('server_version').current_setting" is current_setting('server_version')
 // and "arr[1].f" is f(arr[1]); a name, or a quoted name, after ")." or "]."
 // is therefore always refused, even though that also refuses a field
-// selection such as "(composite_col).field". After a plain name the dot is
-// read as a qualified column reference instead: "col.f" fails with "missing
-// FROM-clause entry", and "tablename.f" can only call a function taking that
-// table's row, a record or a polymorphic argument, such as row_to_json(),
-// which sees nothing beyond the row being counted.
+// selection such as "(composite_col).field". A name after a plain name is
+// refused too, unless the whole dotted name is a type after "::" or AS:
+// "tablename.f" runs f(tablename) when the table has no column f, and a
+// function taking the table's row type can read any other table. That also
+// refuses a table-qualified column such as "orders.status", which can always
+// be written unqualified, since the count reads only the one table.
 func validateWhereFunctionCalls(residue string) error {
 	toks := tokeniseWhereResidue(residue)
 	for i, tok := range toks {
@@ -506,11 +507,32 @@ func checkWhereAttributeNotation(toks []whereToken, i int) error {
 	if i == 0 || i+1 >= len(toks) {
 		return nil
 	}
-	if before := toks[i-1].text; before != ")" && before != "]" {
-		return nil
-	}
 	next := toks[i+1]
 	if !next.word && !next.quoted {
+		return nil
+	}
+	before := toks[i-1]
+	switch {
+	case before.text == ")" || before.text == "]":
+		// "(x).f" or "a[1].f", which run f(x) or f(a[1]).
+	case before.quoted || (before.word && !(before.text[0] >= '0' && before.text[0] <= '9')):
+		// "t.f" or "s.t.f": a qualified column, or f(t) when t has no
+		// column f. Only a dotted type name after :: or AS is accepted;
+		// a word starting with a digit is the integer part of a number.
+		start := i - 1
+		for start >= 2 && toks[start-1].text == "." &&
+			(toks[start-2].word || toks[start-2].quoted) {
+			start -= 2
+		}
+		if isWhereTypeName(toks, start) {
+			return nil
+		}
+		return fmt.Errorf(
+			"where clause rejected: the dotted name %s.%s is not "+
+				"permitted, because PostgreSQL can run it as a function "+
+				"call; refer to the table's columns without a table or "+
+				"schema name", before.text, next.text)
+	default:
 		return nil
 	}
 	display := "attribute notation ." + next.text
