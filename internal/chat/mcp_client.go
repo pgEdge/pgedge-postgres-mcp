@@ -28,7 +28,7 @@ import (
 )
 
 // ClientVersion is the version of the CLI/chat client
-const ClientVersion = "1.2.0-beta1"
+const ClientVersion = "1.2.0"
 
 // MCPClient provides a unified interface for communicating with MCP servers
 // via both stdio and HTTP modes

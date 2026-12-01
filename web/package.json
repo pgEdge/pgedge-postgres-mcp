@@ -1,6 +1,6 @@
 {
   "name": "pgedge-nla-web",
-  "version": "1.2.0-beta1",
+  "version": "1.2.0",
   "description": "Web client for pgEdge MCP Server",
   "type": "module",
   "scripts": {

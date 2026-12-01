@@ -9,6 +9,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-01
+
 ### Security
 
 - `query_database` no longer accepts a connection string inside the
@@ -43,6 +45,17 @@ and this project adheres to
   does. Previously, text after a lone carriage return was read as part
   of the comment, and a vertical tab could separate a keyword or
   function name from what followed without the checks noticing.
+- Updated `pgx` to v5.13.0, which returns an error rather than
+  panicking when a server sends fewer row values than it declared
+  fields (GHSA-w9rp-vfrh-q8vv).
+
+### Changed
+
+- Updated the Go dependencies, including `golang.org/x/crypto` v0.59.0
+  and `modernc.org/sqlite` v1.64.0, and the web client's dependencies,
+  most visibly Material UI 9.6.0 and Vite 8.4.0. Release binaries and
+  Docker images are now built with Go 1.27.4; building from source
+  still needs only Go 1.26.11.
 
 ## [1.2.0-beta1] - 2026-11-11
 
