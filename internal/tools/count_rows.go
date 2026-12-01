@@ -374,25 +374,6 @@ func tokeniseWhereResidue(residue string) []whereToken {
 	return toks
 }
 
-// dropUEscapeClauses removes every UESCAPE clause, the keyword and the
-// string literal after it, from toks. PostgreSQL's parser attaches
-// "UESCAPE '!'" to the U&"..." identifier or U&'...' string before it, so
-// U&"table_to_xml" UESCAPE '!'(...) is a call to table_to_xml. Left in
-// place, the clause's literal would sit between the quoted name and its
-// parenthesis and hide the call from validateWhereFunctionCalls.
-func dropUEscapeClauses(toks []whereToken) []whereToken {
-	out := make([]whereToken, 0, len(toks))
-	for i := 0; i < len(toks); i++ {
-		if toks[i].word && strings.EqualFold(toks[i].text, "uescape") &&
-			i+2 < len(toks) && toks[i+1].text == "'" && toks[i+2].text == "'" {
-			i += 2
-			continue
-		}
-		out = append(out, toks[i])
-	}
-	return out
-}
-
 // isWherePatternOperator reports whether the LIKE or ILIKE at toks[i] is the
 // pattern-matching operator rather than a call to the pg_catalog function of
 // the same name. It is the operator when an operand comes before it,
@@ -465,7 +446,7 @@ func isWhereWordByte(c byte) bool {
 // table's row, a record or a polymorphic argument, such as row_to_json(),
 // which sees nothing beyond the row being counted.
 func validateWhereFunctionCalls(residue string) error {
-	toks := dropUEscapeClauses(tokeniseWhereResidue(residue))
+	toks := tokeniseWhereResidue(residue)
 	for i, tok := range toks {
 		if tok.text == "." {
 			if err := checkWhereAttributeNotation(toks, i); err != nil {
@@ -477,6 +458,14 @@ func validateWhereFunctionCalls(residue string) error {
 			continue
 		}
 		prev := toks[i-1]
+		// A parenthesis straight after a string literal (whose placeholder
+		// ends in ' or $) is never valid SQL except as a call whose name
+		// carries a UESCAPE clause: PostgreSQL attaches UESCAPE '!',
+		// E'!' or $$!$$ to the U&"..." identifier before it, so
+		// U&"table_to_xml" UESCAPE '!'(...) calls table_to_xml.
+		if prev.text == "'" || prev.text == "$" {
+			return whereFunctionCallError("a function name with a UESCAPE clause")
+		}
 		if !prev.word && !prev.quoted {
 			continue
 		}

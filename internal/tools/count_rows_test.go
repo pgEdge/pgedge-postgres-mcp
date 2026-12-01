@@ -152,6 +152,10 @@ func TestValidateCountRowsWhereClause_RejectsFunctionCalls(t *testing.T) {
 		`U&"table_to_xml" UESCAPE '!'('pg_catalog.pg_roles', true, false, '')::text LIKE '%postgres%'`,
 		`U&"table_to_xml"/**/uescape/**/'!'('customers', true, false, '') IS NOT NULL`,
 		`U&"t!0061ble_to_xml" UESCAPE '!'('customers', true, false, '') IS NOT NULL`,
+		`U&"table_to_xml" UESCAPE E'!'('customers', true, false, '') IS NOT NULL`,
+		`U&"table_to_xml" UESCAPE $$!$$('customers', true, false, '') IS NOT NULL`,
+		`U&"table_to_xml" UESCAPE $q$!$q$('customers', true, false, '') IS NOT NULL`,
+		`U&"table_to_xml" UESCAPE U&'!'('customers', true, false, '') IS NOT NULL`,
 		// A call nested in the pattern operand of LIKE, and like() called
 		// as a function rather than used as an operator.
 		"name LIKE (table_to_xml('customers', true, false, '')::text)",
