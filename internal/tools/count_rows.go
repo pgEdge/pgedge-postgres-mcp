@@ -515,7 +515,7 @@ func checkWhereAttributeNotation(toks []whereToken, i int) error {
 	switch {
 	case before.text == ")" || before.text == "]":
 		// "(x).f" or "a[1].f", which run f(x) or f(a[1]).
-	case before.quoted || (before.word && !(before.text[0] >= '0' && before.text[0] <= '9')):
+	case before.quoted || (before.word && (before.text[0] < '0' || before.text[0] > '9')):
 		// "t.f" or "s.t.f": a qualified column, or f(t) when t has no
 		// column f. Only a dotted type name after :: or AS is accepted;
 		// a word starting with a digit is the integer part of a number.
