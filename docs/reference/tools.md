@@ -65,6 +65,19 @@ Guide](../guide/security.md#read-only-protection). The count always runs in a
 read-only transaction, so that screening applies even on a connection
 that permits writes elsewhere.
 
+The condition must also be a simple filter on the named table, so that a
+count cannot answer questions about any other table. The server rejects
+a subquery, and rejects a function call unless the function is one of a
+small set of built-in string, numeric, date and conditional functions.
+The permitted functions include `lower`, `upper`, `length`, `trim`,
+`substring`, `coalesce`, `nullif`, `round`, `now`, `date_trunc`,
+`extract`, and `to_char`. A schema-qualified or quoted function name is
+always rejected; casts and type modifiers such as `::varchar(10)` remain
+available. PostgreSQL also runs `(expression).name` as a call to the
+function `name`, so the server rejects a name after `).` or `].`; this
+also rejects a field selection such as `(composite_column).field`. Use
+`query_database` for a condition that needs anything else.
+
 **Examples**
 
 In the following example, the `count_rows` tool counts every row in a

@@ -42,6 +42,11 @@ import "strings"
 // under standard_conforming_strings, which is the default, so treating it as
 // an escape there would run the literal past its real end and hide the code
 // that follows.
+//
+// A vertical tab outside a literal is written to both forms as a space.
+// PostgreSQL's lexer treats it as whitespace (see IsSpace), but Go's regexp
+// \s does not match it, so left in place it would let "READ\vWRITE" slip
+// past a pattern written as READ\s+WRITE.
 func Strip(query string) (residue string, bare string) {
 	var res, bar strings.Builder
 	res.Grow(len(query))
@@ -85,6 +90,11 @@ func Strip(query string) (residue string, bare string) {
 			bar.WriteByte(query[i])
 			i++
 
+		case query[i] == '\v':
+			res.WriteByte(' ')
+			bar.WriteByte(' ')
+			i++
+
 		default:
 			res.WriteByte(query[i])
 			bar.WriteByte(query[i])
@@ -99,7 +109,22 @@ func Strip(query string) (residue string, bare string) {
 // statement. Trailing separators are ignored so that a single statement
 // written with a terminating semicolon is accepted.
 func HasMultipleStatements(residue string) bool {
-	return strings.Contains(strings.TrimRight(residue, "; \t\r\n"), ";")
+	return strings.Contains(strings.TrimRight(residue, ";"+spaceChars), ";")
+}
+
+// spaceChars holds the bytes PostgreSQL's lexer treats as whitespace: the
+// space class in src/backend/parser/scan.l, [ \t\n\r\f\v]. Vertical tab
+// joined that class in PostgreSQL 17. It is counted here for every server
+// version, because the checks built on this package are safer splitting a
+// token in two than reading two tokens as one: "table_to_xml\v(" must still
+// be seen as a name followed by a parenthesis.
+const spaceChars = " \t\n\r\f\v"
+
+// IsSpace reports whether c is whitespace to PostgreSQL's lexer. Code that
+// splits a statement into tokens must use this rather than its own list, so
+// that the scanners cannot drift apart from each other or from the server.
+func IsSpace(c byte) bool {
+	return strings.IndexByte(spaceChars, c) >= 0
 }
 
 // writeNoiseSeparator writes a single space to both builders, in place of a
@@ -112,9 +137,13 @@ func writeNoiseSeparator(res, bar *strings.Builder) {
 
 // skipLineCommentBody returns the index just past a "--" line comment
 // starting at i: the position of the next newline, or the end of the
-// string if the comment runs to the end of it.
+// string if the comment runs to the end of it. As in scan.l, where a
+// comment is "--" followed by any run of bytes other than \n and \r, a
+// carriage return ends the comment as well as a line feed. Ending it only
+// at \n would hide everything after a lone \r from the checks, whilst the
+// server runs it as code.
 func skipLineCommentBody(query string, i int) int {
-	if end := strings.IndexByte(query[i:], '\n'); end >= 0 {
+	if end := strings.IndexAny(query[i:], "\n\r"); end >= 0 {
 		return i + end
 	}
 	return len(query)
@@ -229,8 +258,13 @@ func escapeStringStart(query string, i int) bool {
 	return i == 0 || !isIdentifierByte(query[i-1])
 }
 
+// isIdentifierByte reports whether c can continue an unquoted identifier.
+// PostgreSQL's lexer treats every byte from 0x80 to 0xFF as an identifier
+// letter (ident_start and ident_cont in scan.l), so a non-ASCII byte must
+// count here too: otherwise "éE'...'" or "é$a$" would be read as starting an
+// escape string or a dollar quote when PostgreSQL sees one identifier.
 func isIdentifierByte(c byte) bool {
-	return c == '_' || isASCIILetter(c) || isASCIIDigit(c)
+	return c == '_' || c >= 0x80 || isASCIILetter(c) || isASCIIDigit(c)
 }
 
 // dollarQuoteCanStartAt reports whether a dollar-quote tag may begin at i.
@@ -251,7 +285,11 @@ func dollarQuoteCanStartAt(query string, i int) bool {
 // dollarQuoteTag returns the opening tag of a dollar-quoted string starting at
 // i, for example "$$" or "$body$". It reports false for anything else,
 // including positional parameter references such as $1, whose digit start is
-// not a valid tag.
+// not a valid tag. As in PostgreSQL's lexer (dolq_start and dolq_cont in
+// scan.l), a tag may contain any byte from 0x80 to 0xFF. Missing that once
+// let "$é$'$é$" desynchronise this scanner from the server: PostgreSQL saw a
+// dollar-quoted string, while this scanner saw a quote opening a literal that
+// hid the code after it (GHSA-v7qq-mq6v-4f63).
 func dollarQuoteTag(query string, i int) (string, bool) {
 	j := i + 1
 	for j < len(query) {
@@ -259,7 +297,7 @@ func dollarQuoteTag(query string, i int) (string, bool) {
 		switch {
 		case c == '$':
 			return query[i : j+1], true
-		case c == '_' || isASCIILetter(c):
+		case c == '_' || c >= 0x80 || isASCIILetter(c):
 			j++
 		case isASCIIDigit(c) && j > i+1:
 			// Digits are allowed in a tag, just not as its first character.

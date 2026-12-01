@@ -19,6 +19,30 @@ and this project adheres to
   the string left out. Queries now always run on the current
   database; configure each database you need, and switch between them
   in the CLI or web client, or with `select_database_connection`.
+- The `count_rows` tool's `where` parameter no longer lets a caller
+  read another table by calling a function such as `table_to_xml()` or
+  `query_to_xml()`, which take the table or query as a string and so
+  passed the subquery check added in 1.1.0 (GHSA-v7qq-mq6v-4f63). The
+  parameter now rejects every function call except an unqualified call
+  to a small set of built-in functions that only transform their
+  arguments, such as `lower()`, `coalesce()` and `date_trunc()`. A
+  call written in attribute notation, such as `('x').f` or `a[1].f`, is
+  rejected too, as is any dotted name such as `orders.status`, which
+  PostgreSQL can run as a function call; write column names
+  unqualified. The count now also runs with `standard_conforming_strings`
+  on, so a role or database that turns it off cannot change where a
+  string literal ends. The 1.1.0 entry below was wrong to say that
+  calling a function in `where` could not read another table's contents.
+- The SQL scanner behind the read-only guard, the `count_rows` checks
+  and the write-confirmation classifier now treats non-ASCII characters
+  as PostgreSQL does in dollar-quote tags and identifiers. A tag such as
+  `$é$` previously made the scanner misread where a string literal
+  ended, which could hide code from those checks.
+- The same scanner now ends a `--` comment at a carriage return as well
+  as a line feed, and treats a vertical tab as whitespace, as PostgreSQL
+  does. Previously, text after a lone carriage return was read as part
+  of the comment, and a vertical tab could separate a keyword or
+  function name from what followed without the checks noticing.
 
 ## [1.2.0-beta1] - 2026-11-11
 
