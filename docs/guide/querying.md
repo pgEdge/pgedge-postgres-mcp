@@ -20,25 +20,12 @@ The following suggestions will help you get the most out of the MCP server when 
 
     If your database has column comments, the system will use them to generate more accurate queries.
 
-4. **Test Your Queries in a Development Environment First**
+4. **Configure Each Database You Want to Query**
 
-    When working with multiple databases, test queries on development environments:
-
-    - `Show users at postgres://localhost/dev_db`
-
-    Then apply those queries to your production environment:
-
-    - `Show users at postgres://prod-server/production_db`
-
-5. **Use Read Replicas for Heavy Queries**
-
-    For expensive analytical queries, use read replicas:
-
-    - `Generate sales report from postgres://replica-01/production_readonly`
-
-6. **Keep Your Connection Strings Secure**
-
-    Never commit connection strings with passwords to version control. Use environment variables for the default connection, and be cautious when switching databases with embedded credentials.
+    The server queries only the databases listed in its configuration.
+    See [Configuring Multiple Databases](multiple_db_config.md) to add
+    development, production, or replica databases; then switch between
+    them as described in [Multi-Database Queries](#multi-database-queries).
 
 In the following sections, we provide examples of natural language queries you can use with the MCP server. The examples assume you're using Claude Desktop or another MCP client with the server configured.
 
@@ -212,165 +199,17 @@ The following queries work against your default database connection.
 
 ## Multi-Database Queries
 
-The MCP server supports querying multiple PostgreSQL databases without changing configuration files.
+The MCP server queries only the databases defined in its configuration.
+The `query_database` tool always runs a query against the current
+database; the tool does not accept a connection string inside the query.
 
-When you use a temporary connection:
+You can switch between configured databases in the following ways:
 
-1. The server connects to the specified database.
-2. The server loads metadata (if the metadata is not already cached).
-3. The server executes your query against that database.
-4. The server returns results.
-5. The server retains your original default connection unchanged.
+- A user can select a database in the web client or the CLI; the
+  selection applies to all subsequent queries.
+- An LLM can call `select_database_connection` when the
+  `llm_connection_selection` option is enabled; the server enforces the
+  same access controls as for a user selection.
 
-**Examples - Using a Temporary Connection for a Single Query**
-
-You can query a different database with a single query while keeping your default connection unchanged. Include the connection string in your natural language query using one of the following patterns:
-
-**Using the "at" Pattern**
-
-- `Show me the table list at postgres://user:pass@localhost:5432/other_db`
-- `Count users at postgres://analytics-db:5432/analytics`
-- `What is the PostgreSQL version at postgres://localhost/test_db`
-
-**Using the "from" Pattern**
-
-- `Show me all tables from postgres://prod-server/production_db`
-- `List database size from postgres://localhost:5433/warehouse`
-- `Get active connections from postgres://monitoring-db/metrics`
-
-**Using the "on" Pattern**
-
-- `List all users on postgres://dev-server:5433/dev_db?sslmode=require`
-- `Show table count on postgres://staging-db/staging`
-- `Query user activity on postgres://logs-db:5432/application_logs`
-
-**Real-World Examples**
-
-- `What's the total order count at postgres://replica:5432/production_readonly`
-- `Show me table sizes from postgres://dba@warehouse-01/analytics?sslmode=require`
-- `List all schemas on postgres://reporting-server:5433/reports`
-
-
-## Setting a Default Database
-
-You can permanently switch to a different database with the following queries. When you're done, you can revert to the original database with the query:
-
-`Set default database to postgres://localhost/postgres`
-
-When you execute the query:
-
-1. The server connects to the new database.
-2. The server loads the metadata it needs from the new database.
-3. The server sets it as the default for all future queries.
-4. The server confirms the switch with a metadata summary.
-5. All subsequent queries will use this connection.
-
-**Using "Set Default" Pattern**
-
-- `Set default database to postgres://user:pass@localhost:5432/analytics_db`
-- `Set default database to postgres://prod-server:5432/production`
-
-**Using "Use Database" Pattern**
-
-- `Use database postgres://data-warehouse/metrics`
-- `Use database postgres://localhost:5433/reporting`
-
-**Using "Switch To" Pattern**
-
-- `Switch to postgres://reporting-server/reports`
-- `Switch to database postgres://analytics-cluster/analytics`
-
-**Real-World Examples**
-
-- `Set default database to postgres://analytics:5432/user_analytics?sslmode=require`
-- `Use database postgres://warehouse-db:5433/data_warehouse`
-- `Switch to postgres://backup-server/production_backup`
-
-
-## Advanced Queries
-
-**Combining Multi-Database with Complex Queries**
-
-Query different databases with sophisticated data requests:
-
-- `Show me top 10 customers by revenue from postgres://analytics-db/sales`
-- `Calculate average response time for last 24 hours at postgres://metrics-db/performance`
-- `Find tables larger than 1GB on postgres://dba-server/production`
-- `Show database connections grouped by state from postgres://monitoring/postgres_stats`
-
-**Cross-Database Comparisons**
-
-While you can't join across databases in a single query, you can run separate queries:
-
-- `Show user count from postgres://prod-db/production`
-- `Show user count from postgres://dev-db/development`
-- `Show user count from postgres://staging-db/staging`
-
-**Schema Exploration Across Databases**
-
-- `List all tables at postgres://legacy-db/old_system`
-- `Show table sizes from postgres://new-db/current_system`
-- `Compare schema of users table at postgres://db1/app vs postgres://db2/app`
-
-**Working with Replicas**
-
-Query read replicas for reporting without impacting primary database:
-
-- `Generate monthly sales report from postgres://replica-01:5432/production_readonly`
-- `Show customer analytics at postgres://reporting-replica/analytics?sslmode=require`
-- `Calculate aggregate statistics from postgres://readonly-replica:5433/warehouse`
-
-**Connection with SSL/TLS**
-
-For secure connections, include SSL parameters:
-
-- `Show tables at postgres://prod-db:5432/production?sslmode=require`
-- `Query users from postgres://secure-db/data?sslmode=verify-full&sslrootcert=/path/to/ca.crt`
-
-
-## Connection String Format
-
-PostgreSQL connection strings follow this format:
-
-```
-postgres://[user[:password]@][host][:port][/dbname][?param=value]
-```
-
-Where:
-
-- `user` is the PostgreSQL username.
-- `password` is the user's password (optional, can use other auth methods).
-- `host` is the server hostname or IP address.
-- `port` is the port number (default: 5432).
-- `dbname` is the database name.
-- `param=value` represents query parameters (e.g., sslmode, connect_timeout).
-
-### Example Connection Strings
-
-These examples show common PostgreSQL connection string formats for different environments.
-
-**Local Development**
-
-- postgres://localhost/mydb
-- postgres://localhost:5432/development
-- postgres://postgres@localhost/test_db
-
-**With Authentication**
-
-- postgres://username:password@localhost:5432/production
-- postgres://dbuser:secretpass@db-server/analytics
-
-**With SSL**
-
-- postgres://user@host:5432/db?sslmode=require
-- postgres://user@host/db?sslmode=verify-full
-- postgres://user@host/db?sslmode=disable
-
-**Remote Servers**
-
-- postgres://analytics-user@analytics-01.example.com:5432/warehouse
-- postgres://readonly@replica.example.com:5433/production_readonly
-
-**Complete Example**
-
-- postgres://analytics_user:secret123@warehouse-01.company.com:5432/analytics_db?sslmode=require&connect_timeout=10
+See [Configuring Multiple Databases](multiple_db_config.md) for details
+of adding databases, access control, and runtime switching.

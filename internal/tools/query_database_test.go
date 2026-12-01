@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"pgedge-postgres-mcp/internal/database"
 )
 
 func TestFormatTSVValue(t *testing.T) {
@@ -1088,6 +1090,47 @@ func TestHasMultipleStatements(t *testing.T) {
 			if got := hasMultipleStatements(tt.residue); got != tt.want {
 				t.Errorf("hasMultipleStatements(%q) = %v, want %v",
 					tt.residue, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestQueryDatabase_IgnoresInlineConnectionString guards GHSA-cjg3-xx5r-ffjf:
+// a connection string embedded in the query must never be opened, since
+// that path connected with the server's ambient credentials and bypassed
+// the database access controls. The targets point at a Unix socket
+// directory that does not exist, so any attempt to honour them fails fast.
+func TestQueryDatabase_IgnoresInlineConnectionString(t *testing.T) {
+	t.Parallel()
+
+	const inline = "postgres:///other_db?host=/nonexistent-ghsa-cjg3"
+	queries := []string{
+		"SELECT 1 at " + inline,
+		"SELECT 1 from " + inline,
+		"database " + inline + " SELECT 1",
+		"set default database to " + inline,
+		"switch to " + inline,
+	}
+
+	for _, q := range queries {
+		q := q
+		t.Run(q, func(t *testing.T) {
+			t.Parallel()
+
+			dbClient := database.NewClient(nil)
+			defer dbClient.Close()
+
+			resp, err := QueryDatabaseTool(dbClient).Handler(map[string]any{"query": q})
+			if err != nil {
+				t.Fatalf("handler returned error: %v", err)
+			}
+			if dbClient.GetPoolFor(inline) != nil {
+				t.Fatalf("a pool was opened for the inline connection string")
+			}
+			for _, c := range resp.Content {
+				if strings.Contains(c.Text, "nonexistent-ghsa-cjg3") {
+					t.Fatalf("response refers to the inline target: %q", c.Text)
+				}
 			}
 		})
 	}

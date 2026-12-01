@@ -9,6 +9,17 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Security
+
+- `query_database` no longer accepts a connection string inside the
+  query, such as `... at postgres://host/db` or `set default database
+  to postgres://...` (GHSA-cjg3-xx5r-ffjf, medium severity). The
+  feature connected to the named database outside the database access
+  controls, using the server process's own credentials for anything
+  the string left out. Queries now always run on the current
+  database; configure each database you need, and switch between them
+  in the CLI or web client, or with `select_database_connection`.
+
 ## [1.2.0-beta1] - 2026-11-11
 
 ### Added
