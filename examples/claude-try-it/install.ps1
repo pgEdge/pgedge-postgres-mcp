@@ -939,7 +939,17 @@ function Remove-OldDemos {
     $oldCompose = Join-Path $DemoDir "docker-compose.yml"
     if (Test-Path $oldCompose) {
         Write-Info "Resetting the previous demo database (Northwind is reloaded)..."
-        & docker compose -f $oldCompose down -v 2>$null | Out-Null
+        # Compose reports progress on stderr, which Windows PowerShell 5.1
+        # turns into a terminating error under 'Stop'.
+        $prevPref = $ErrorActionPreference
+        $ErrorActionPreference = 'SilentlyContinue'
+        try {
+            & docker compose -f $oldCompose down -v 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                & docker-compose -f $oldCompose down -v 2>$null | Out-Null
+            }
+        } catch {}
+        finally { $ErrorActionPreference = $prevPref }
     }
     try {
         $old = & docker ps -a --filter "name=pgedge-demo-" --format '{{.Names}}' 2>$null

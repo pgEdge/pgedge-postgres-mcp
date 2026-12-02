@@ -295,6 +295,9 @@ leaves an existing role's password unchanged.
 
 ```bash
 docker-compose -f examples/docker-compose.production.yml up -d postgres
+# Wait until PostgreSQL accepts connections
+until docker-compose -f examples/docker-compose.production.yml exec -T \
+    postgres pg_isready -h 127.0.0.1 -q; do sleep 1; done
 docker-compose -f examples/docker-compose.production.yml exec -T postgres \
     psql -v ON_ERROR_STOP=1 -U postgres -d postgres <<'EOSQL'
 \getenv dbname POSTGRES_DB
@@ -304,6 +307,8 @@ SELECT format('CREATE DATABASE %I', :'dbname')
 SELECT format('CREATE ROLE app LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB '
               'NOCREATEROLE NOREPLICATION NOBYPASSRLS', :'app_password')
     WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'app') \gexec
+-- An app role that already existed keeps its password; strip extra powers
+ALTER ROLE app NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 \connect :dbname
 REVOKE ALL ON DATABASE :"dbname" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"dbname" TO app;
@@ -322,9 +327,10 @@ docker-compose -f examples/docker-compose.production.yml up -d --remove-orphans
 Grant `USAGE` and `SELECT` in the same way on any other schema the MCP
 Server should read.
 
-The `--remove-orphans` option removes the container of the server service
-from earlier versions of this example, which was named `pgedge-postgres-mcp`
-and still holds that container name.
+If the SQL reports an error, fix the cause and run it again before starting the
+remaining services. The `--remove-orphans` option removes the container of the
+server service from earlier versions of this example, which was named
+`pgedge-postgres-mcp` and still holds that container name.
 
 ---
 
