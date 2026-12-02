@@ -224,6 +224,24 @@ func TestRemoveToken(t *testing.T) {
 			t.Fatal("Should not have removed anything with short prefix")
 		}
 	})
+
+	t.Run("identifier longer than hash returns false", func(t *testing.T) {
+		store := InitializeTokenStore()
+		hash := HashToken("test-token")
+		store.AddToken("token-1", hash, "note", nil, "")
+
+		// One byte longer than the stored hash, sharing its prefix
+		removed, err := store.RemoveToken(hash + "0")
+		if err != nil {
+			t.Fatalf("Unexpected error: %v", err)
+		}
+		if removed {
+			t.Fatal("Should not have removed anything with over-long identifier")
+		}
+		if len(store.Tokens) != 1 {
+			t.Fatal("Token should still be in store")
+		}
+	})
 }
 
 func TestValidateToken(t *testing.T) {
@@ -376,6 +394,19 @@ func TestListTokens(t *testing.T) {
 			if token.ID == "token-2" && token.Database != "" {
 				t.Errorf("Expected empty database for token-2, got %s", token.Database)
 			}
+		}
+	})
+
+	t.Run("short stored hash is shown whole", func(t *testing.T) {
+		store := InitializeTokenStore()
+		store.AddToken("token-1", "abc123", "note", nil, "")
+
+		tokens := store.ListTokens()
+		if len(tokens) != 1 {
+			t.Fatalf("Expected 1 token, got %d", len(tokens))
+		}
+		if tokens[0].HashPrefix != "abc123" {
+			t.Errorf("Expected hash prefix 'abc123', got %q", tokens[0].HashPrefix)
 		}
 	})
 
