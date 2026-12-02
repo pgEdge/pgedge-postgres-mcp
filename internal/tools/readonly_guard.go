@@ -200,6 +200,17 @@ var readOnlyFunctionRejections = []readOnlyRejection{
 		pattern: functionNamePattern(`QUERY_TO_XML|QUERY_TO_XML_AND_XMLSCHEMA|TS_STAT|TS_REWRITE`),
 		reason:  "functions that run SQL given as a string (query_to_xml, query_to_xml_and_xmlschema, ts_stat, ts_rewrite) are not permitted on a read-only connection",
 	},
+	// The tablefunc extension's crosstab functions run the queries passed to
+	// them, and connectby builds its query by pasting its table and column
+	// name arguments into the SQL unquoted, so either reaches dblink in the
+	// same way. Every overload of crosstab, crosstab2, crosstab3, crosstab4
+	// and connectby, with connectby injected through its table, key, parent
+	// key and order-by arguments, was confirmed to commit a write through
+	// dblink from a read-only transaction against PostgreSQL 18.
+	{
+		pattern: functionNamePattern(`CROSSTAB\d*|CONNECTBY`),
+		reason:  "tablefunc functions that run SQL given as a string (crosstab, connectby) are not permitted on a read-only connection",
+	},
 	// set_config() changes a session or transaction setting the same way SET
 	// does, but as an ordinary function call rather than a keyword, so its
 	// arguments can be built at runtime instead of written as literal text:

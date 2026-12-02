@@ -1112,6 +1112,31 @@ func TestValidateReadOnlyQuery(t *testing.T) {
 			errContains: "run SQL given as a string",
 		},
 		{
+			name:        "dblink_exec run by crosstab",
+			query:       "SELECT * FROM crosstab($q$SELECT 'r'::text, 'c'::text, x FROM dblink_exec('dbname=x', 'INSERT INTO canary VALUES (1)') x$q$) AS ct(r text, c1 text)",
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "quoted crosstab3",
+			query:       `SELECT * FROM public."crosstab3"('SELECT 1')`,
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "crosstab in attribute notation",
+			query:       "SELECT ('SELECT 1').crosstab",
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "dblink_exec injected through the connectby table name",
+			query:       "SELECT * FROM connectby($q$(SELECT 'a'::text AS k, 'b'::text AS p FROM dblink_exec('dbname=x', 'INSERT INTO canary VALUES (1)') x) s$q$, 'k', 'p', 'b', 0) AS t(k text, p text, lvl int)",
+			errContains: "run SQL given as a string",
+		},
+		{
+			// normal_rand is the one tablefunc function that runs no SQL.
+			name:  "tablefunc normal_rand",
+			query: "SELECT * FROM normal_rand(10, 0, 1)",
+		},
+		{
 			// query_to_xmlschema plans its query but never runs it.
 			name:  "query_to_xmlschema",
 			query: "SELECT query_to_xmlschema('SELECT 1', true, false, '')",
