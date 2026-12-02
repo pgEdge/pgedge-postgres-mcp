@@ -105,6 +105,63 @@ func Strip(query string) (residue string, bare string) {
 	return res.String(), bar.String()
 }
 
+// TrimTrailingNoise removes everything after the statement's last token of
+// code: trailing whitespace, semicolons, line comments and closed block
+// comments, in any order and any number. Literals, quoted identifiers and
+// dollar-quoted blocks count as code, so a semicolon or comment marker inside
+// one is never mistaken for trailing noise.
+//
+// Callers that append a clause to a caller-supplied statement use this so
+// that "SELECT ...; -- note" still forms a single statement once the clause
+// is added. An unterminated block comment, literal or dollar quote is left in
+// place rather than trimmed, so that PostgreSQL still rejects the statement
+// as it would have done without the clause.
+func TrimTrailingNoise(query string) string {
+	codeEnd := 0
+	i := 0
+	for i < len(query) {
+		switch {
+		case isLineCommentStart(query, i):
+			i = skipLineCommentBody(query, i)
+
+		case isBlockCommentStart(query, i):
+			end, closed := endOfBlockComment(query, i)
+			if !closed {
+				codeEnd = end
+			}
+			i = end
+
+		case escapeStringStart(query, i):
+			i = endOfQuoted(query, i+1, '\'', true)
+			codeEnd = i
+
+		case query[i] == '\'' || query[i] == '"':
+			i = endOfQuoted(query, i, query[i], false)
+			codeEnd = i
+
+		case query[i] == '$' && dollarQuoteCanStartAt(query, i):
+			end := 0
+			if tag, ok := dollarQuoteTag(query, i); ok {
+				end = endOfDollarQuote(query, i, tag)
+			}
+			if end <= 0 {
+				// Not a closed dollar quote: an ordinary byte, as in Strip.
+				end = i + 1
+			}
+			i = end
+			codeEnd = i
+
+		case query[i] == ';' || IsSpace(query[i]):
+			i++
+
+		default:
+			i++
+			codeEnd = i
+		}
+	}
+	return query[:codeEnd]
+}
+
 // HasMultipleStatements reports whether the residue holds more than one
 // statement. Trailing separators are ignored so that a single statement
 // written with a terminating semicolon is accepted.
@@ -192,6 +249,15 @@ func isBlockCommentStart(query string, i int) bool {
 // nesting that PostgreSQL allows. An unterminated comment consumes the rest of
 // the statement, which is what the server would do with it too.
 func skipBlockComment(query string, i int) int {
+	end, _ := endOfBlockComment(query, i)
+	return end
+}
+
+// endOfBlockComment returns the index just past a block comment starting at
+// i, and whether the comment was closed. An unterminated comment runs to the
+// end of the string; PostgreSQL rejects such a statement outright with
+// "unterminated /* comment".
+func endOfBlockComment(query string, i int) (int, bool) {
 	depth := 0
 	for i < len(query) {
 		if isBlockCommentStart(query, i) {
@@ -203,13 +269,13 @@ func skipBlockComment(query string, i int) int {
 			depth--
 			i += 2
 			if depth == 0 {
-				return i
+				return i, true
 			}
 			continue
 		}
 		i++
 	}
-	return len(query)
+	return len(query), false
 }
 
 // endOfQuoted returns the index just past a literal or quoted identifier that
