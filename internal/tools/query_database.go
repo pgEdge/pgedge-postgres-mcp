@@ -264,11 +264,12 @@ func QueryDatabaseTool(dbClient *database.Client) Tool {
 	}
 
 	// Advertise write access through the annotations too, so that clients
-	// can decide whether a call needs the user's confirmation. The tool only
-	// talks to the configured database, so it is not open-world.
-	annotations := readOnlyAnnotations(false)
+	// can decide whether a call needs the user's confirmation. It is
+	// open-world, because arbitrary SQL can reach other servers through
+	// extensions such as dblink or postgres_fdw.
+	annotations := readOnlyAnnotations(true)
 	if allowWrites {
-		annotations = writeAnnotations(false)
+		annotations = writeAnnotations(true)
 	}
 
 	return Tool{

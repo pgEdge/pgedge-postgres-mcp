@@ -20,10 +20,11 @@ and this project adheres to
   database on `127.0.0.1` only.
 - All built-in tools now advertise MCP tool annotations; previously
   only `query_database` and custom tools did. Every tool now declares
-  `readOnlyHint` and `openWorldHint`, which is true only for the tools
+  `readOnlyHint` and `openWorldHint`. The hint is true for the tools
   that call an external embedding provider (`generate_embedding`,
-  `similarity_search` and `search_knowledgebase`) and for custom tools
-  written in an untrusted or unrecognised procedural language.
+  `similarity_search` and `search_knowledgebase`), and for
+  `query_database` and custom tools, since arbitrary SQL can reach
+  other servers through extensions such as `dblink`.
   `select_database_connection` is marked as neither read-only nor
   destructive, since it changes the database that later calls use.
 

@@ -51,7 +51,7 @@ func hintsOf(a *mcp.ToolAnnotations) hints {
 var (
 	closedReadOnly = hints{"true", "unset", "unset", "false"}
 	openReadOnly   = hints{"true", "unset", "unset", "true"}
-	closedWrite    = hints{"false", "true", "unset", "false"}
+	openWrite      = hints{"false", "true", "unset", "true"}
 	sessionState   = hints{"false", "false", "true", "false"}
 )
 
@@ -114,12 +114,12 @@ func TestRegisteredToolAnnotations(t *testing.T) {
 				"search_knowledgebase":       openReadOnly,
 				"list_database_connections":  closedReadOnly,
 				"select_database_connection": sessionState,
-				"query_database":             closedReadOnly,
+				"query_database":             openReadOnly,
 				"get_schema_info":            closedReadOnly,
 				"similarity_search":          openReadOnly,
 				"execute_explain":            closedReadOnly,
 				"count_rows":                 closedReadOnly,
-				"custom_update":              closedReadOnly,
+				"custom_update":              openReadOnly,
 			},
 		},
 		{
@@ -131,12 +131,12 @@ func TestRegisteredToolAnnotations(t *testing.T) {
 				"search_knowledgebase":       openReadOnly,
 				"list_database_connections":  closedReadOnly,
 				"select_database_connection": sessionState,
-				"query_database":             closedWrite,
+				"query_database":             openWrite,
 				"get_schema_info":            closedReadOnly,
 				"similarity_search":          openReadOnly,
 				"execute_explain":            closedReadOnly,
 				"count_rows":                 closedReadOnly,
-				"custom_update":              closedWrite,
+				"custom_update":              openWrite,
 			},
 		},
 	}

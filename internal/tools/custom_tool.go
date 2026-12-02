@@ -104,10 +104,12 @@ func (e *CustomToolExecutor) CreateTool(def definitions.ToolDefinition) Tool {
 	// query_database does. Clients use this to decide whether a call needs
 	// the user's confirmation, and without it a custom tool that writes was
 	// indistinguishable from one that only reads.
-	openWorld := customToolOpenWorld(def)
-	annotations := readOnlyAnnotations(openWorld)
+	// Every custom tool is open-world: SQL, or a trusted procedural language
+	// calling SQL, can reach other servers through extensions such as dblink,
+	// and an untrusted language can open connections of its own.
+	annotations := readOnlyAnnotations(true)
 	if customToolMayWrite(def, e.dbClient != nil && e.dbClient.AllowWrites()) {
-		annotations = writeAnnotations(openWorld)
+		annotations = writeAnnotations(true)
 	}
 
 	return Tool{
@@ -164,29 +166,6 @@ func customToolMayWrite(def definitions.ToolDefinition, allowWrites bool) bool {
 		return true
 	}
 	return writeKeywordPattern.MatchString(def.SQL)
-}
-
-// trustedPLLanguages lists the procedural languages that PostgreSQL ships as
-// trusted, meaning code written in them cannot reach the file system or the
-// network except through the database itself.
-var trustedPLLanguages = map[string]bool{
-	"plpgsql": true,
-	"plperl":  true,
-	"pltcl":   true,
-	"plv8":    true,
-}
-
-// customToolOpenWorld reports whether a custom tool may reach systems outside
-// the database it runs on, for its openWorldHint. A SQL tool, or one written
-// in a trusted procedural language, only works inside the database. One
-// written in an untrusted language such as plpython3u or plperlu, or in a
-// language not known here, can open network connections and files of its
-// own, so it is treated as open-world.
-func customToolOpenWorld(def definitions.ToolDefinition) bool {
-	if strings.ToLower(def.Type) == "sql" {
-		return false
-	}
-	return !trustedPLLanguages[strings.ToLower(def.Language)]
 }
 
 // convertPropertyToMCP converts a ToolProperty to MCP-compatible format
