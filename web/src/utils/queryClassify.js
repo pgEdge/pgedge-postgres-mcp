@@ -106,6 +106,11 @@ export function isWriteQuery(sql) {
  * from prompting. Any new write-capable tool must therefore advertise the hint
  * to be caught.
  *
+ * A tool that is not read-only but explicitly sets destructiveHint false,
+ * such as select_database_connection, only changes session state and does not
+ * count. An absent destructiveHint does count, as the MCP specification
+ * defaults it to true.
+ *
  * @param {Array} tools - The tool list from tools/list
  * @param {string} name - The name of the tool being called
  * @returns {boolean} - True if the tool advertises that it may write
@@ -113,7 +118,9 @@ export function isWriteQuery(sql) {
 export function toolMayWrite(tools, name) {
     if (!Array.isArray(tools)) return false;
     const tool = tools.find(t => t?.name === name);
-    return tool?.annotations?.readOnlyHint === false;
+    const annotations = tool?.annotations;
+    return annotations?.readOnlyHint === false &&
+        annotations.destructiveHint !== false;
 }
 
 /**

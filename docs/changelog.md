@@ -19,10 +19,16 @@ and this project adheres to
   `README-DOCKER.md`. The `claude-try-it` installers now publish the demo
   database on `127.0.0.1` only.
 - All built-in tools now advertise MCP tool annotations; previously
-  only `query_database` did. The remaining built-in tools declare
-  `readOnlyHint`, and those that call an external embedding provider
-  (`generate_embedding`, `similarity_search` and
-  `search_knowledgebase`) also declare `openWorldHint`.
+  only `query_database` and custom tools did. Every tool now declares
+  `readOnlyHint` and `openWorldHint`, which is true only for the tools
+  that call an external embedding provider (`generate_embedding`,
+  `similarity_search` and `search_knowledgebase`) and for custom tools
+  written in an untrusted or unrecognised procedural language.
+  `select_database_connection` is marked as neither read-only nor
+  destructive, since it changes the database that later calls use.
+- The CLI and web clients no longer ask for confirmation before a tool
+  that is not read-only but declares `destructiveHint` false, such as
+  `select_database_connection`.
 
 ### Fixed
 

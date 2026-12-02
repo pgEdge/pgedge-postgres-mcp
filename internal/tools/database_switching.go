@@ -195,7 +195,7 @@ func SelectDatabaseConnectionTool(
 	return Tool{
 		Definition: mcp.Tool{
 			Name:        "select_database_connection",
-			Annotations: readOnlyAnnotations(false),
+			Annotations: sessionStateAnnotations(),
 			Description: `Switch to a different database connection for subsequent queries. Use this tool instead of reconnecting through psql — it manages connection lifecycle and preserves session state.
 
 Use list_database_connections first to see available options. After switching,

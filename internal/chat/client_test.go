@@ -737,11 +737,14 @@ func TestBuildSystemPrompt(t *testing.T) {
 }
 
 // TestWriteConfirmationSubject covers which tool calls are held for the user's
-// confirmation on a write-enabled connection. Custom tools can write, and were
-// previously never confirmed because the check was keyed to query_database.
+// confirmation on a write-enabled connection, including the annotation rules
+// in toolMayWrite. Custom tools can write, and were previously never
+// confirmed because the check was keyed to query_database.
 func TestWriteConfirmationSubject(t *testing.T) {
 	readOnly := true
 	writable := false
+	destructive := true
+	nonDestructive := false
 
 	client := &Client{
 		tools: []mcp.Tool{
@@ -753,6 +756,24 @@ func TestWriteConfirmationSubject(t *testing.T) {
 			{
 				Name:        "custom_reader",
 				Annotations: &mcp.ToolAnnotations{ReadOnlyHint: &readOnly},
+			},
+			{
+				Name: "destructive_writer",
+				Annotations: &mcp.ToolAnnotations{
+					ReadOnlyHint:    &writable,
+					DestructiveHint: &destructive,
+				},
+			},
+			{
+				Name: "select_database_connection",
+				Annotations: &mcp.ToolAnnotations{
+					ReadOnlyHint:    &writable,
+					DestructiveHint: &nonDestructive,
+				},
+			},
+			{
+				Name:        "destructive_hint_only",
+				Annotations: &mcp.ToolAnnotations{DestructiveHint: &destructive},
 			},
 			{Name: "unannotated_tool"},
 		},
@@ -800,6 +821,24 @@ func TestWriteConfirmationSubject(t *testing.T) {
 			name:        "custom tool marked read-only is not confirmed",
 			tool:        "custom_reader",
 			input:       map[string]interface{}{"id": float64(7)},
+			wantConfirm: false,
+		},
+		{
+			name:        "tool that may write destructively is confirmed",
+			tool:        "destructive_writer",
+			input:       map[string]interface{}{},
+			wantConfirm: true,
+		},
+		{
+			name:        "non-destructive tool that is not read-only is not confirmed",
+			tool:        "select_database_connection",
+			input:       map[string]interface{}{"name": "other"},
+			wantConfirm: false,
+		},
+		{
+			name:        "destructiveHint without readOnlyHint is not confirmed",
+			tool:        "destructive_hint_only",
+			input:       map[string]interface{}{},
 			wantConfirm: false,
 		},
 		{

@@ -1041,6 +1041,40 @@ func TestCreateToolAnnotations(t *testing.T) {
 	if !*tool.Definition.Annotations.ReadOnlyHint {
 		t.Error("a tool on a connection that cannot write should be advertised read-only")
 	}
+	if tool.Definition.Annotations.OpenWorldHint == nil ||
+		*tool.Definition.Annotations.OpenWorldHint {
+		t.Error("a plpgsql tool should be advertised as not open-world")
+	}
+}
+
+// TestCustomToolOpenWorld covers the openWorldHint advertised for custom
+// tools: only those in an untrusted or unknown language can reach outside
+// the database.
+func TestCustomToolOpenWorld(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		def  definitions.ToolDefinition
+		want bool
+	}{
+		{"sql", definitions.ToolDefinition{Type: "sql"}, false},
+		{"plpgsql", definitions.ToolDefinition{Type: "pl-do", Language: "plpgsql"}, false},
+		{"trusted language in mixed case", definitions.ToolDefinition{Type: "pl-func", Language: "PLPerl"}, false},
+		{"plv8", definitions.ToolDefinition{Type: "pl-func", Language: "plv8"}, false},
+		{"plpython3u", definitions.ToolDefinition{Type: "pl-do", Language: "plpython3u"}, true},
+		{"plperlu", definitions.ToolDefinition{Type: "pl-func", Language: "plperlu"}, true},
+		{"unknown language", definitions.ToolDefinition{Type: "pl-do", Language: "plsh"}, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := customToolOpenWorld(tt.def); got != tt.want {
+				t.Errorf("customToolOpenWorld() = %v, want %v", got, tt.want)
+			}
+		})
+	}
 }
 
 // perlHostilePayload is an argument value that runs Perl if it is ever
