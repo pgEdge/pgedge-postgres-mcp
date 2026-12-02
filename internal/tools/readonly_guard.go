@@ -39,6 +39,13 @@ import (
 // docs/guide/security_mgmt.md. Treat additions to this guard as a way of
 // closing known holes and generating audit evidence, not as a substitute.
 //
+// In particular, this guard cannot see SQL that is built at runtime. A
+// user-defined function that runs a string through PL/pgSQL EXECUTE, or any
+// other procedural language, can call dblink or write a file without the
+// name ever appearing in the statement text, and no text check can catch
+// that. Revoking EXECUTE on dblink, and the write privileges described
+// above, from the role the server connects as is the real control.
+//
 // A structural protection worth more than every pattern below is enforced in
 // query_database.go: on a read-only connection, caller SQL is executed
 // exclusively through the extended query protocol, which permits precisely
@@ -178,6 +185,20 @@ var readOnlyFunctionRejections = []readOnlyRejection{
 	{
 		pattern: functionNamePattern(`DBLINK\w*`),
 		reason:  "dblink is not permitted on a read-only connection",
+	},
+	// These built-ins run SQL passed to them as a string, inside the current
+	// transaction, so dblink_exec(...) inside the string reaches dblink
+	// without the call appearing as code. Each was confirmed to commit a
+	// write through dblink from a read-only transaction against PostgreSQL
+	// 18. ts_rewrite is only dangerous in its (tsquery, text) form, but the
+	// overloads cannot be told apart by name, so the (tsquery, tsquery,
+	// tsquery) form is refused too. query_to_xmlschema is deliberately
+	// absent: it only opens a cursor to describe the result, and the same
+	// tests found that it never ran a dblink call placed in the select list,
+	// in FROM or in a subquery.
+	{
+		pattern: functionNamePattern(`QUERY_TO_XML|QUERY_TO_XML_AND_XMLSCHEMA|TS_STAT|TS_REWRITE`),
+		reason:  "functions that run SQL given as a string (query_to_xml, query_to_xml_and_xmlschema, ts_stat, ts_rewrite) are not permitted on a read-only connection",
 	},
 	// set_config() changes a session or transaction setting the same way SET
 	// does, but as an ordinary function call rather than a keyword, so its

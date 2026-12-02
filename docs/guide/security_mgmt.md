@@ -211,6 +211,12 @@ functions, untrusted procedural languages such as `plpython3u` and
 avoid installing them on databases exposed to the server, and revoke
 `EXECUTE` on them where they are already present.
 
+The server refuses `dblink` and the server-side file functions by name
+on a read-only connection. A check of the query text cannot see SQL
+that a function builds at runtime, such as PL/pgSQL `EXECUTE`.
+Revoking `EXECUTE` on `dblink` and the role's write privileges remains
+the control that holds in every case.
+
 Use the following queries to monitor your query logs:
 
 ```sql

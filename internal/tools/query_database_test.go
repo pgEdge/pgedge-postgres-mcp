@@ -1076,10 +1076,45 @@ func TestValidateReadOnlyQuery(t *testing.T) {
 		},
 		{
 			// A set_config call inside a literal is only matched in bare,
-			// where the quotes around a quoted name are still present.
-			name:        "quoted set_config inside a literal run as SQL",
-			query:       `SELECT query_to_xml('SELECT "set_config"(''default_transaction_read_only'', ''off'', false)', true, false, '')`,
+			// where the quotes around a quoted name are still present. The
+			// literal is refused even when nothing runs it, since a
+			// user-defined function taking it as an argument could.
+			name:        "quoted set_config inside a literal",
+			query:       `SELECT my_runner('SELECT "set_config"(''default_transaction_read_only'', ''off'', false)')`,
 			errContains: "transaction_read_only",
+		},
+		// Built-ins that run SQL given as a string reach dblink from inside
+		// a literal, where the guard does not look; each of these committed
+		// a write from a read-only transaction against PostgreSQL 18.
+		{
+			name:        "dblink_exec run by query_to_xml",
+			query:       "SELECT query_to_xml('SELECT dblink_exec(''dbname=x'', ''INSERT INTO canary VALUES (1)'')', true, false, '')",
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "quoted, schema-qualified query_to_xml_and_xmlschema",
+			query:       `SELECT pg_catalog."query_to_xml_and_xmlschema"('SELECT 1', true, false, '')`,
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "dblink_exec run by ts_stat",
+			query:       "SELECT * FROM ts_stat($q$SELECT dblink_exec('dbname=x', 'INSERT INTO canary VALUES (1)')::tsvector$q$)",
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "ts_stat in attribute notation",
+			query:       "SELECT ('SELECT ''a''::tsvector').ts_stat",
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "dblink_exec run by ts_rewrite",
+			query:       "SELECT ts_rewrite('a'::tsquery, $q$SELECT 'a'::tsquery, 'b'::tsquery FROM dblink_exec('dbname=x', 'INSERT INTO canary VALUES (1)')$q$)",
+			errContains: "run SQL given as a string",
+		},
+		{
+			// query_to_xmlschema plans its query but never runs it.
+			name:  "query_to_xmlschema",
+			query: "SELECT query_to_xmlschema('SELECT 1', true, false, '')",
 		},
 		// Quoted names that are not refused function calls must still pass.
 		{
