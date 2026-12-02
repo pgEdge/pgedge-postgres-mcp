@@ -1182,7 +1182,7 @@ func TestReadOnlyStatementSmuggling(t *testing.T) {
 	// two subtests in the first place, regardless of whether AfterRelease
 	// works. AfterRelease is tested directly, independent of the guard and
 	// of query_database's own per-transaction pgx.ReadOnly access mode, in
-	// TestAfterReleaseRestoresReadOnlyDefault
+	// TestAfterReleaseRestoresSessionState
 	// (internal/database/connection_test.go), which poisons a connection
 	// through the raw pgx API rather than through any tool.
 	sessionReadOnlySetting := func(t *testing.T) string {
