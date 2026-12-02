@@ -58,7 +58,9 @@ type readOnlyRejection struct {
 // removed, and string literals, dollar-quoted blocks and quoted identifiers
 // replaced by empty placeholders. Matching the residue means a keyword buried
 // in a string literal cannot trigger a rejection, and, more importantly, that
-// a comment cannot be used to split a keyword and slip past.
+// a comment cannot be used to split a keyword and slip past. Function names
+// are matched separately, by readOnlyFunctionRejections, because a quoted
+// identifier can name a function but never spells a keyword.
 var readOnlyRejections = []readOnlyRejection{
 	// Transaction access mode. SET TRANSACTION READ WRITE succeeds whenever
 	// the transaction has not yet taken a snapshot, and BEGIN READ WRITE or
@@ -128,16 +130,53 @@ var readOnlyRejections = []readOnlyRejection{
 		pattern: regexp.MustCompile(`(?i)\bCOPY\b[\s\S]*\bPROGRAM\b`),
 		reason:  "COPY ... TO PROGRAM is not permitted on a read-only connection",
 	},
-	// Server-side file writes are likewise outside the transaction's scope.
+	// A Unicode-escaped identifier, U&"\0064blink", is another spelling of
+	// the name it decodes to, and an optional UESCAPE clause changes the
+	// escape character, so U&"!0064blink" UESCAPE '!' is dblink too. Rather
+	// than decode the escapes, which the function name checks below would
+	// depend on getting exactly right, every such identifier is refused;
+	// ordinary queries have no need of them. In the residue the identifier
+	// is the placeholder "" straight after U&, whilst U& "x" with a space is
+	// the & operator and a plain quoted identifier. The pattern has no \b
+	// before the U, so xU&"a", which PostgreSQL reads as xU & "a", is refused
+	// too: a harmless false positive that saves this check from having to
+	// agree with the lexer about where an identifier ends.
 	{
-		pattern: regexp.MustCompile(`(?i)\b(LO_EXPORT|PG_FILE_WRITE|PG_FILE_UNLINK|PG_FILE_RENAME)\s*\(`),
+		pattern: regexp.MustCompile(`(?i)U&""`),
+		reason:  "Unicode-escaped identifiers (U&\"...\") are not permitted on a read-only connection",
+	},
+}
+
+// readOnlyFunctionRejections lists functions refused on a read-only
+// connection. Each pattern is matched against the residue with quoted
+// identifiers exposed (sqltext.StripExposingIdentifiers), because PostgreSQL
+// resolves "dblink"(...) and pg_catalog."set_config"(...) to the same
+// functions as the unquoted names: matching the plain residue, where every
+// quoted identifier is an empty placeholder, let any quoted spelling through
+// (GHSA-x7f8-wj9r-jf84). Quoted names are case-sensitive to PostgreSQL but
+// are matched without regard to case here, so "DBLINK"(...) is refused too,
+// although no such function exists by default.
+//
+// Each name is refused in two positions. Followed by a parenthesis it is an
+// ordinary call, with or without a schema, and with any whitespace or
+// comment before the parenthesis. After a dot it may be a call in attribute
+// notation: PostgreSQL runs x.f as f(x) when x has no column f, and that
+// holds for a text argument as well as a composite one, so
+// ('INSERT ...').dblink_exec, or f.dblink_exec where f is the alias of a
+// scalar item in FROM, runs dblink_exec with no parenthesis after the name.
+// A qualified column or table whose name starts with one of these, such as
+// t.dblink_notes, is refused as a result; an unqualified one is not.
+var readOnlyFunctionRejections = []readOnlyRejection{
+	// Server-side file writes are outside the transaction's scope.
+	{
+		pattern: functionNamePattern(`LO_EXPORT|PG_FILE_WRITE|PG_FILE_UNLINK|PG_FILE_RENAME`),
 		reason:  "server-side file modification is not permitted on a read-only connection",
 	},
 	// dblink and postgres_fdw open a fresh session that carries none of this
 	// transaction's read-only state, so a write issued through them succeeds
 	// unless privileges forbid it.
 	{
-		pattern: regexp.MustCompile(`(?i)\bDBLINK\w*\s*\(`),
+		pattern: functionNamePattern(`DBLINK\w*`),
 		reason:  "dblink is not permitted on a read-only connection",
 	},
 	// set_config() changes a session or transaction setting the same way SET
@@ -151,9 +190,17 @@ var readOnlyRejections = []readOnlyRejection{
 	// treatment DO blocks get, rather than trying to recognise which calls
 	// are dangerous.
 	{
-		pattern: regexp.MustCompile(`(?i)\bSET_CONFIG\s*\(`),
+		pattern: functionNamePattern(`SET_CONFIG`),
 		reason:  "set_config() is not permitted on a read-only connection",
 	},
+}
+
+// functionNamePattern returns a pattern matching any of the given function
+// names, an alternation of regular expressions, where it is followed by a
+// parenthesis or follows a dot. See readOnlyFunctionRejections.
+func functionNamePattern(names string) *regexp.Regexp {
+	return regexp.MustCompile(
+		`(?i)\b(?:` + names + `)\s*\(|\.\s*(?:` + names + `)\b`)
 }
 
 // readOnlyGUCPattern matches the settings that control read-only behaviour.
@@ -166,7 +213,14 @@ var readOnlyGUCPattern = regexp.MustCompile(`(?i)\b(DEFAULT_)?TRANSACTION_READ_O
 // Requiring one of these alongside a read-only setting name means an ordinary
 // query that merely mentions the name, such as a lookup in a configuration
 // table, is not rejected.
-var settingChangePattern = regexp.MustCompile(`(?i)(\bSET\b|\bRESET\b|\bSET_CONFIG\s*\()`)
+//
+// The set_config name is matched on its own, without requiring a
+// parenthesis after it. bare keeps quoted identifiers, and comments inside
+// literals, as written, so a parenthesis requirement missed
+// "set_config"(...) and set_config/**/(...). Every set_config call outside a
+// literal is refused by readOnlyFunctionRejections before this check runs,
+// so what this catches is a call inside a literal that is run as SQL.
+var settingChangePattern = regexp.MustCompile(`(?i)(\bSET\b|\bRESET\b|\bSET_CONFIG\b)`)
 
 // validateReadOnlyQuery checks whether a statement attempts to escape
 // read-only mode, and returns an error describing the first problem found.
@@ -186,6 +240,13 @@ func validateReadOnlyQuery(query string) error {
 
 	for _, rejection := range readOnlyRejections {
 		if rejection.pattern.MatchString(residue) {
+			return fmt.Errorf("query rejected: %s", rejection.reason)
+		}
+	}
+
+	names := sqltext.StripExposingIdentifiers(query)
+	for _, rejection := range readOnlyFunctionRejections {
+		if rejection.pattern.MatchString(names) {
 			return fmt.Errorf("query rejected: %s", rejection.reason)
 		}
 	}

@@ -989,6 +989,115 @@ func TestValidateReadOnlyQuery(t *testing.T) {
 			query:       "SELECT pg_catalog.set_config('some_other_setting', 'value', false)",
 			errContains: "set_config",
 		},
+		// PostgreSQL resolves a quoted function name exactly as it does the
+		// unquoted one, so every quoted spelling must be refused too
+		// (GHSA-x7f8-wj9r-jf84). Each of the dblink forms below was
+		// confirmed to commit a write from a read-only transaction against
+		// PostgreSQL 18.
+		{
+			name:        "quoted dblink",
+			query:       `SELECT "dblink"('dbname=x', 'INSERT INTO canary VALUES (1)')`,
+			errContains: "dblink",
+		},
+		{
+			name:        "schema-qualified quoted dblink_exec with a comment before the parenthesis",
+			query:       "SELECT public . \"dblink_exec\" -- c\n ('dbname=x', 'INSERT INTO canary VALUES (1)')",
+			errContains: "dblink",
+		},
+		{
+			name:        "quoted set_config",
+			query:       `SELECT "set_config"('default_transaction_read_only', 'off', false)`,
+			errContains: "set_config",
+		},
+		{
+			name:        "schema-qualified quoted set_config",
+			query:       `SELECT pg_catalog."set_config"('some_other_setting', 'value', false)`,
+			errContains: "set_config",
+		},
+		{
+			name:        "quoted set_config in upper case is refused conservatively",
+			query:       `SELECT "SET_CONFIG"('some_other_setting', 'value', false)`,
+			errContains: "set_config",
+		},
+		{
+			name:        "quoted lo_export",
+			query:       `SELECT "lo_export"(1234, '/tmp/x')`,
+			errContains: "server-side file modification",
+		},
+		{
+			name:        "quoted pg_file_write",
+			query:       `SELECT "pg_file_write"('x', 'y', false)`,
+			errContains: "server-side file modification",
+		},
+		{
+			name:        "Unicode-escaped dblink",
+			query:       `SELECT U&"\0064blink_exec"('dbname=x', 'INSERT INTO canary VALUES (1)')`,
+			errContains: "Unicode-escaped",
+		},
+		{
+			name:        "Unicode-escaped dblink with a UESCAPE clause",
+			query:       `SELECT u&"!0064blink_exec" UESCAPE E'!'/*x*/('dbname=x', 'INSERT INTO canary VALUES (1)')`,
+			errContains: "Unicode-escaped",
+		},
+		{
+			name:        "Unicode-escaped column is refused too",
+			query:       `SELECT U&"\0061" FROM t`,
+			errContains: "Unicode-escaped",
+		},
+		// Attribute notation runs x.f as f(x), with no parenthesis after the
+		// name, and does so for a text argument; each of these committed a
+		// write through an open dblink connection against PostgreSQL 18.
+		{
+			name:        "dblink_exec in attribute notation",
+			query:       "SELECT ('INSERT INTO canary VALUES (1)').dblink_exec",
+			errContains: "dblink",
+		},
+		{
+			name:        "quoted dblink_exec in attribute notation",
+			query:       `SELECT ('INSERT INTO canary VALUES (1)') . "dblink_exec"`,
+			errContains: "dblink",
+		},
+		{
+			name:        "dblink_exec in attribute notation on a FROM alias",
+			query:       "SELECT f.dblink_exec FROM CAST('INSERT INTO canary VALUES (1)' AS text) AS f",
+			errContains: "dblink",
+		},
+		{
+			name:        "dblink_connect in attribute notation on a subscript",
+			query:       "SELECT (ARRAY['dbname=x'])[1].dblink_connect",
+			errContains: "dblink",
+		},
+		{
+			// A qualified name starting with dblink cannot be told apart
+			// from attribute notation, so it is refused.
+			name:        "qualified column named like dblink is refused conservatively",
+			query:       `SELECT t."dblink_notes" FROM t`,
+			errContains: "dblink",
+		},
+		{
+			// A set_config call inside a literal is only matched in bare,
+			// where the quotes around a quoted name are still present.
+			name:        "quoted set_config inside a literal run as SQL",
+			query:       `SELECT query_to_xml('SELECT "set_config"(''default_transaction_read_only'', ''off'', false)', true, false, '')`,
+			errContains: "transaction_read_only",
+		},
+		// Quoted names that are not refused function calls must still pass.
+		{
+			name:  "quoted column named like dblink",
+			query: `SELECT "dblink_notes", "set_config" FROM t`,
+		},
+		{
+			name:  "quoted column with READ WRITE in its name",
+			query: `SELECT "read write" FROM t`,
+		},
+		{
+			name:  "quoted user function",
+			query: `SELECT "MyFunc"(1)`,
+		},
+		{
+			name:  "dblink call inside a string literal is not code",
+			query: `SELECT 'select "dblink"(1)' AS note`,
+		},
 	}
 
 	for _, tt := range tests {
