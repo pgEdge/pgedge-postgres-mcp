@@ -24,6 +24,10 @@ and this project adheres to
 - The default OpenAI model for the CLI chat client is now
   `gpt-6-luna`, replacing `gpt-4o`, which OpenAI shuts down on
   January 14, 2027.
+- Updated `pgedge-go-llm-lib` to v1.0.1, so that chat requests with
+  tools work on OpenAI models such as `gpt-6-luna`, which accept
+  function tools on Chat Completions only with reasoning turned off;
+  the server and CLI now send those requests to the Responses API.
 
 ## [1.2.0] - 2026-12-01
 
