@@ -50,7 +50,7 @@ Then click **Open in Codespaces** from the repo page.
 |-----------|---------|
 | PostgreSQL 17 | pgEdge Enterprise with Spock, pg_stat_statements |
 | Northwind dataset | Customers, orders, products (13 tables, ~1000 rows) |
-| pgEdge MCP Server | Natural language to SQL, read-only queries |
+| pgEdge MCP Server | Natural language to SQL, read-only `app` role |
 | Web UI | Chat interface on port 8081 |
 
 ## Managing the demo

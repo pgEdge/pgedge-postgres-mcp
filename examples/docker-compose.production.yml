@@ -12,16 +12,28 @@ services:
     image: postgres:17-alpine
     container_name: pgedge-postgres
     environment:
+      # Superuser for administration; the MCP Server does not use it
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      # The database is owned by the postgres superuser, not by app
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+      # Password for the read-only "app" role the MCP Server connects as
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      # Optional schema and data, loaded as the postgres superuser before
+      # the app role is created
+      - ./init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro
+    configs:
+      - source: create-app-role
+        target: /docker-entrypoint-initdb.d/02-create-app-role.sh
+        mode: 0755
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      # Check over TCP, which the server only accepts once initialisation
+      # (including creating the app role) has finished
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -52,7 +64,13 @@ services:
     environment:
       # HTTP mode (required for web client and API access)
       PGEDGE_HTTP_ENABLED: "true"
-      PGEDGE_POSTGRES_CONNECTION_STRING: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-postgres}?sslmode=disable
+      # Database connection, as a role that can only read the data
+      PGEDGE_DB_HOST: postgres
+      PGEDGE_DB_PORT: 5432
+      PGEDGE_DB_NAME: ${POSTGRES_DB:-app}
+      PGEDGE_DB_USER: app
+      PGEDGE_DB_PASSWORD: ${APP_DB_PASSWORD}
+      PGEDGE_DB_SSLMODE: disable
       PGEDGE_MCP_LOG_LEVEL: ${LOG_LEVEL:-info}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
@@ -136,3 +154,27 @@ volumes:
 networks:
   pgedge-network:
     driver: bridge
+
+configs:
+  create-app-role:
+    content: |-
+      #!/usr/bin/env bash
+      set -e
+      # The MCP Server connects as "app", a role that can read the tables in
+      # the public schema but owns nothing and cannot change anything. If you
+      # enable allow_writes, grant it write privileges on specific tables only.
+      echo "Creating the read-only app role..."
+      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" \
+        -v app_password="$$APP_DB_PASSWORD" <<'EOSQL'
+      CREATE ROLE app LOGIN PASSWORD :'app_password'
+          NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+      REVOKE ALL ON DATABASE :"DBNAME" FROM PUBLIC;
+      GRANT CONNECT ON DATABASE :"DBNAME" TO app;
+      REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+      GRANT USAGE ON SCHEMA public TO app;
+      GRANT SELECT ON ALL TABLES IN SCHEMA public TO app;
+      GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO app;
+      ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO app;
+      ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO app;
+      EOSQL
+      echo "Read-only app role created"

@@ -275,7 +275,10 @@ docker-compose -f examples/docker-compose.production.yml down
 See [examples/.env.example](examples/.env.example) for all configuration
 options. At minimum, you need:
 
-- `POSTGRES_PASSWORD` - PostgreSQL password
+- `POSTGRES_PASSWORD` - Password for the `postgres` superuser, which
+  administers the database
+- `APP_DB_PASSWORD` - Password for the read-only `app` role that the MCP
+  Server connects as
 - `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` - LLM provider API key
 
 ---

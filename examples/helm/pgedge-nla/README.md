@@ -10,6 +10,50 @@ This Helm chart deploys the pgEdge Natural Language Agent on Kubernetes.
 - PostgreSQL database (external or in-cluster)
 - Optional: cert-manager for TLS certificates
 
+## Creating the Database Role
+
+The chart connects to an existing PostgreSQL server and does not create
+database roles. The database role decides what the server can do, so a
+database administrator creates a dedicated role before installation. The
+`app` role below can log in, but is not a superuser, cannot create
+databases or roles, and owns none of the data it reads.
+
+In the following example, an administrator creates the `app` role and an
+`app` database; the administrator, not `app`, owns the database:
+
+```sql
+CREATE ROLE app LOGIN PASSWORD 'your-secure-password'
+    NOSUPERUSER NOCREATEDB NOCREATEROLE;
+
+CREATE DATABASE app;
+
+REVOKE ALL ON DATABASE app FROM PUBLIC;
+GRANT CONNECT ON DATABASE app TO app;
+```
+
+In the following example, the administrator connects to the `app` database
+and grants the `app` role read access to the tables in the `public` schema:
+
+```sql
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO app;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO app;
+```
+
+`ALTER DEFAULT PRIVILEGES` covers only tables that the administrator
+creates later; repeat these grants for each other schema that holds data.
+Do not install `dblink`, `postgres_fdw`, or similar extensions in the
+database, because they let a query reach other databases and servers. If
+such an extension is already installed, revoke `EXECUTE` on its functions
+from `PUBLIC`. If you set `server.database.allowWrites` to `true`, grant
+`app` only the write privileges you intend, on the specific tables that
+need them.
+
+Pass the `app` role's password as `secrets.postgresPassword` in the
+installation commands below. For more information, see
+[Managing Security](https://github.com/pgEdge/pgedge-postgres-mcp/blob/main/docs/guide/security_mgmt.md).
+
 ## Installation
 
 ```bash
@@ -60,8 +104,9 @@ See [values.yaml](values.yaml) for all configuration options.
 
 ### Key Configuration Options
 
-- `secrets.postgresPassword`: PostgreSQL password (required)
-- `server.database`: PostgreSQL host, port, database, user and SSL mode
+- `secrets.postgresPassword`: Password of the `app` role (required)
+- `server.database`: PostgreSQL host, port, database, user and SSL mode;
+  the database and user default to `app`
 - `server.llm`: Enable the LLM proxy for the web client's chat, with the
   API key in `secrets.anthropicApiKey`, `secrets.openaiApiKey` or
   `secrets.geminiApiKey`; any provider other than Anthropic needs

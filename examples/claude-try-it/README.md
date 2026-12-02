@@ -40,7 +40,9 @@ Each installer performs the following steps in order:
 1. Download the pgEdge MCP Server binary for your platform.
 2. Connect to a database; you can use your own PostgreSQL
    instance or start a demo database with Docker and the
-   Northwind sample dataset.
+   Northwind sample dataset. The MCP Server connects to the
+   demo database as `app`, a role that can only read the
+   Northwind data.
 3. Configure Claude Code and Claude Desktop to use the
    MCP Server.
 

@@ -99,8 +99,9 @@ Web Client Interface:
 
 PostgreSQL Database:
   Database: northwind
-  User: demo / demo123
-  Connect: docker exec -it pgedge-quickstart-db psql -U demo -d northwind
+  MCP Server role: app (read-only)
+  Connect: docker exec -it pgedge-quickstart-db psql -U app -d northwind
+  Admin: docker exec -it pgedge-quickstart-db psql -U postgres -d northwind
 
 MCP Server API:
   http://localhost:8080
@@ -160,8 +161,9 @@ During deployment:
 
     1. PostgreSQL starts and downloads the Northwind dataset (~230KB)
     2. The Northwind dataset loads (13 tables, ~1000 rows)
-    3. The MCP Server connects and analyzes your schema
-    4. The Web UI starts and connects to MCP Server
+    3. PostgreSQL creates the read-only app role for the MCP Server
+    4. The MCP Server connects as app and analyzes your schema
+    5. The Web UI starts and connects to MCP Server
 
 Once all services are healthy, you can access them as follows (~60 seconds):
 
@@ -172,13 +174,20 @@ Web Client Interface:
 
 PostgreSQL Database:
   Database: northwind
-  User: demo / demo123
-  Connect: docker exec -it pgedge-quickstart-db psql -U demo -d northwind
+  MCP Server role: app (read-only)
+  Connect: docker exec -it pgedge-quickstart-db psql -U app -d northwind
+  Admin: docker exec -it pgedge-quickstart-db psql -U postgres -d northwind
 
 MCP Server API:
   http://localhost:8080
   Bearer Token: demo-token-12345
 ```
+
+The MCP Server connects to the database as the `app` role. The `app` role
+can read the Northwind data; it cannot change data, create objects, or
+install extensions. The `postgres` superuser loads the data and is reserved
+for administration. To create a similar role for your own database, see
+[Managing Security](security_mgmt.md).
 
 Then, you can navigate to the address of the Web Client 
 (`http://localhost:8081`) and query the server:

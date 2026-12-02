@@ -234,8 +234,9 @@ printf "  Login: %sdemo%s / %sdemo123%s\n\n" "$YELLOW" "$RESET" "$YELLOW" "$RESE
 
 printf "%sPostgreSQL Database:%s\n" "$BOLD" "$RESET"
 printf "  Database: %snorthwind%s\n" "$CYAN" "$RESET"
-printf "  User: %sdemo%s / %sdemo123%s\n" "$YELLOW" "$RESET" "$YELLOW" "$RESET"
-printf "  Connect: %sdocker exec -it pgedge-quickstart-db psql -U demo -d northwind%s\n\n" "$CYAN" "$RESET"
+printf "  MCP Server role: %sapp%s (read-only)\n" "$YELLOW" "$RESET"
+printf "  Connect: %sdocker exec -it pgedge-quickstart-db psql -U app -d northwind%s\n" "$CYAN" "$RESET"
+printf "  Admin: %sdocker exec -it pgedge-quickstart-db psql -U postgres -d northwind%s\n\n" "$CYAN" "$RESET"
 
 printf "%sMCP Server API:%s\n" "$BOLD" "$RESET"
 printf "  %shttp://localhost:8080%s\n" "$CYAN" "$RESET"
