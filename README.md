@@ -129,7 +129,7 @@ For a guided demo with sample data, see the
   [GitHub Container Registry](https://github.com/orgs/pgEdge/packages?repo_name=pgedge-postgres-mcp)
   with Docker Compose deployment
 - **Secure** - TLS support, user and token auth, read-only
-  enforcement
+  guardrails
 - **Hot Reload** - Automatic reload of authentication files
   without server restart
 
@@ -192,7 +192,10 @@ npm run test:coverage   # With coverage
 
 ## Security
 
-- Read-only transaction enforcement (configurable per database)
+- Read-only transactions by default (configurable per database); these
+  are guardrails, so also connect as a role with read privileges only, as
+  described in the
+  [Security Guide](docs/guide/security.md#the-limits-of-read-only-mode)
 - User and API token authentication with expiration
 - TLS/HTTPS support
 - SHA256 token hashing

@@ -286,7 +286,7 @@ func parenDepthAt(s string, pos int) int {
 // QueryDatabaseTool creates the query_database tool
 func QueryDatabaseTool(dbClient *database.Client) Tool {
 	// Determine the write access description based on configuration
-	writeAccessDesc := "All queries run in READ-ONLY transactions (no data modifications possible)"
+	writeAccessDesc := "All queries run in READ-ONLY transactions; data modifications are not permitted"
 	allowWrites := dbClient != nil && dbClient.AllowWrites()
 	if allowWrites {
 		writeAccessDesc = `⚠️ WRITE ACCESS ENABLED: This database connection allows data modifications.
@@ -398,7 +398,8 @@ To avoid rate limits (30,000 input tokens/minute):
 			sqlQuery := strings.TrimSpace(query)
 
 			// Block queries that attempt to tamper with read-only
-			// transaction settings when writes are not allowed
+			// transaction settings when writes are not allowed. This is a
+			// guardrail, not a security boundary; see readonly_guard.go.
 			allowWrites := dbClient != nil && dbClient.AllowWrites()
 			if !allowWrites {
 				if err := validateReadOnlyQuery(sqlQuery); err != nil {
@@ -555,8 +556,8 @@ To avoid rate limits (30,000 input tokens/minute):
 			// So on a read-only connection every statement goes through
 			// Query(), which removes that channel entirely rather than trying
 			// to recognise the payloads that use it. Where writes are
-			// explicitly enabled there is no boundary left to protect, and
-			// Exec() is kept so that multi-statement scripts still work.
+			// explicitly enabled there is no read-only mode left to guard,
+			// and Exec() is kept so that multi-statement scripts still work.
 			useExtendedProtocol := returnsRows || !allowWrites
 
 			if useExtendedProtocol {

@@ -32,7 +32,7 @@ CRITICAL SECURITY RULE: The database is in READ-ONLY mode. You must NEVER attemp
 - Use set_config() to change transaction or session read-only settings
 - Use DO blocks or PL/pgSQL to bypass read-only restrictions
 - Execute any DDL (CREATE, DROP, ALTER) or DML (INSERT, UPDATE, DELETE) statements
-Any attempt to bypass read-only mode is a security violation and will be rejected.`
+Any attempt to bypass read-only mode is a security violation.`
 
 // untrustedContentPrompt is appended to every system prompt, in read-only
 // mode and otherwise.

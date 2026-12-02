@@ -15,6 +15,33 @@ us.
 We acknowledge reports within five business days, tell you the outcome of
 our assessment, and tell you before we publish anything.
 
+## Read-Only Mode Is Not a Security Boundary
+
+Please read this before reporting a way to write through a read-only
+connection. Read-only mode, meaning a database connection configured with
+`allow_writes: false`, is a guardrail against accidental writes and not a
+security boundary. Its checks of the query text, its read-only transactions,
+and its `default_transaction_read_only` session setting all run inside the
+MCP Server, and the connected database role can change or get round them.
+We expect more ways round them to exist, because checking SQL text on the
+client side can never recognise them all.
+
+The security boundary is the database itself: a role that holds only the
+privileges it needs, as described in
+[Database Roles](docs/guide/security_mgmt.md#database-roles). Such a role
+has `SELECT` privileges only, holds no write or DDL privileges, cannot
+execute functions such as `dblink`, and is neither a superuser nor the owner
+of the tables it reads. Row-level security and other controls that
+PostgreSQL enforces belong to the same boundary.
+
+We assess reports about read-only mode as follows:
+
+- A bypass of the read-only guardrails is welcome as a report. We fix it as
+  an ordinary bug and treat the fix as hardening, so it does not receive a
+  security advisory.
+- A bypass that gets past correctly configured database privileges is a
+  vulnerability, and we handle it under this policy.
+
 ## Supported Versions
 
 Security fixes are provided for the latest release of each product. Where a

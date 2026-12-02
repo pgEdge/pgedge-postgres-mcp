@@ -450,18 +450,21 @@ client selector, or the LLM uses `select_database_connection` when
 `llm_connection_selection` is enabled. See
 [Configuring Multiple Databases](../guide/multiple_db_config.md).
 
-### Read-Only Transaction Enforcement
+### Read-Only Transactions
 
-All queries via `query_database` are executed in read-only transactions:
+Unless the connection sets `allow_writes`, the server executes all queries
+via `query_database` in read-only transactions:
 
 ```sql
-BEGIN;
-SET TRANSACTION READ ONLY;
+BEGIN READ ONLY;
 -- User's query here
 COMMIT;
 ```
 
-This prevents data modification while allowing full read access.
+A read-only transaction guards against accidental data modification but is
+not a security boundary. See
+[The Limits of Read-Only Mode](../guide/security.md#the-limits-of-read-only-mode)
+for the controls that hold against a determined client.
 
 ## Implementation Details
 

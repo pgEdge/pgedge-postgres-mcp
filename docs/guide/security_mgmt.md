@@ -47,19 +47,47 @@ server {
 }
 ```
 
-Use the following commands to create secure users:
+
+## Database Roles
+
+The database role that the MCP Server connects as is the security boundary
+for everything the server does. Read-only mode is a guardrail inside the
+server rather than a boundary, as described in
+[The Limits of Read-Only Mode](security.md#the-limits-of-read-only-mode).
+PostgreSQL enforces the role's privileges whatever SQL a client sends, so
+configure the role correctly before you rely on anything else.
+
+A correctly configured role for the MCP Server has the following
+properties:
+
+- The role holds `CONNECT` on the database, `USAGE` on the schemas it
+  reads, and `SELECT` on the tables and views it needs.
+- The role holds no `INSERT`, `UPDATE`, `DELETE`, or `TRUNCATE` privilege,
+  and no `CREATE` privilege on any database or schema.
+- The role cannot execute functions that act outside the current
+  transaction, such as `dblink` and the server-side file functions.
+- The role is not a superuser and does not own the tables it reads.
+- The role is not a member of `pg_write_all_data`,
+  `pg_write_server_files`, or `pg_execute_server_program`.
+
+In the following example, the SQL statements create a role that can read
+the `public` schema and nothing more:
 
 ```sql
--- Create read-only user for MCP server
+-- Create a login role for the MCP Server
 CREATE USER mcp_readonly WITH PASSWORD 'secure_password';
 
--- Grant connect permission
+-- Allow the role to connect and to read the public schema
 GRANT CONNECT ON DATABASE mydb TO mcp_readonly;
-
--- Grant read-only access to specific schemas
 GRANT USAGE ON SCHEMA public TO mcp_readonly;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO mcp_readonly;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO mcp_readonly;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+    GRANT SELECT ON TABLES TO mcp_readonly;
+
+-- Remove any write privileges the role already holds
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE
+    ON ALL TABLES IN SCHEMA public FROM mcp_readonly;
+REVOKE CREATE ON SCHEMA public FROM mcp_readonly;
 
 -- Stop the user creating large objects, which outlive a read-only
 -- transaction (this affects every role without its own grant)
@@ -69,6 +97,67 @@ REVOKE EXECUTE ON FUNCTION lo_create(oid), lo_creat(integer),
 -- For configuration viewing (optional)
 GRANT pg_read_all_settings TO mcp_readonly;
 ```
+
+These statements cover existing tables in the `public` schema only; repeat
+the equivalent grants and revokes for every schema the role can reach.
+`ALTER DEFAULT PRIVILEGES` applies only to objects that the role running
+the statement creates later, so run it as each role that creates tables. A
+`REVOKE` from `mcp_readonly` does not remove privileges that the role
+receives through `PUBLIC` or through membership of another role. Check the
+grants to `PUBLIC` as well; before PostgreSQL 15, `PUBLIC` holds `CREATE`
+on the `public` schema by default.
+
+Table privileges do not restrain everything a query can reach.
+`COPY ... TO PROGRAM`, the server-side file functions, untrusted
+procedural languages such as `plpython3u` and `plperlu`, and `dblink` all
+act outside the current transaction. Avoid installing these on databases
+exposed to the server, and revoke `EXECUTE` on the functions where they
+are already present. PostgreSQL grants `EXECUTE` on new functions to
+`PUBLIC` by default; revoke the privilege from `PUBLIC` and grant it back
+only to the roles that need it.
+
+In the following example, a `DO` block revokes `EXECUTE` from `PUBLIC` on
+every function in the `dblink` extension; run the block as a superuser or
+as the owner of the extension:
+
+```sql
+DO $$
+DECLARE
+    fn regprocedure;
+BEGIN
+    FOR fn IN
+        SELECT d.objid::regprocedure
+        FROM pg_depend d
+        JOIN pg_extension e ON e.oid = d.refobjid
+        WHERE d.classid = 'pg_proc'::regclass
+          AND d.refclassid = 'pg_extension'::regclass
+          AND d.deptype = 'e'
+          AND e.extname = 'dblink'
+    LOOP
+        EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', fn);
+    END LOOP;
+END
+$$;
+```
+
+In the following example, the `has_function_privilege` function confirms
+the result; the query returns `false` once the role can no longer call
+`dblink_exec`:
+
+```sql
+SELECT has_function_privilege('mcp_readonly', 'dblink_exec(text)',
+                              'EXECUTE');
+```
+
+The server refuses `dblink` and the server-side file functions by name
+on a read-only connection. A check of the query text cannot see SQL
+that a function builds at runtime, such as PL/pgSQL `EXECUTE`.
+Revoking `EXECUTE` on `dblink` and the role's write privileges remains
+the control that holds in every case.
+
+To limit the rows and columns that the role can see, use the database-side
+controls described in
+[Row-Level and Column-Level Security](../advanced/row-level-security.md).
 
 Use the following syntax to create a user for configuration management (with
 elevated privileges):
@@ -156,9 +245,10 @@ You should always monitor your API keys:
 
 ## Query Safety
 
-The `query_database` tool executes all queries in **read-only
-transactions**, with the access mode requested as part of the `BEGIN`
-so that the transaction is never briefly writable:
+On a connection without `allow_writes`, the `query_database` tool
+executes all queries in **read-only transactions**, with the access mode
+requested as part of the `BEGIN` so that the transaction is never briefly
+writable:
 
 ```sql
 BEGIN READ ONLY;
@@ -166,7 +256,7 @@ BEGIN READ ONLY;
 COMMIT;
 ```
 
-The server prevents:
+In a read-only transaction, PostgreSQL rejects the following operations:
 
 - `INSERT`, `UPDATE`, `DELETE` operations.
 - `TRUNCATE`, `DROP` operations.
@@ -184,38 +274,10 @@ CREATE TABLE test (id INT);
 DROP TABLE old_data;
 ```
 
-Transaction-level protection depends on settings that the connected
-role is permitted to change, so it guards against accidents rather
-than against a determined client. For any deployment where the client
-is untrusted, give the server a role whose write privileges have been
-revoked; that restriction does not rely on the server's own
-enforcement, and no transaction-mode manipulation can defeat it:
-
-```sql
--- Even if transaction protection fails, the user lacks permissions
-REVOKE INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public FROM mcp_readonly;
-```
-
-This `REVOKE` covers `INSERT`, `UPDATE`, and `DELETE` on tables
-that already exist in the `public` schema; it does not, by itself,
-cover tables created afterward, tables in other schemas, or
-schema-modification privileges such as `CREATE`, `DROP`, and
-`ALTER`. Use `ALTER DEFAULT PRIVILEGES` to keep future tables from
-inheriting the same write privileges, and repeat the equivalent
-grants and revokes for every schema the role can reach.
-
-Revoking table privileges also does not restrain everything a
-query can reach. `COPY ... TO PROGRAM`, the server-side file
-functions, untrusted procedural languages such as `plpython3u` and
-`plperlu`, and `dblink` all act outside the current transaction, so
-avoid installing them on databases exposed to the server, and revoke
-`EXECUTE` on them where they are already present.
-
-The server refuses `dblink` and the server-side file functions by name
-on a read-only connection. A check of the query text cannot see SQL
-that a function builds at runtime, such as PL/pgSQL `EXECUTE`.
-Revoking `EXECUTE` on `dblink` and the role's write privileges remains
-the control that holds in every case.
+A read-only transaction is a guardrail against accidents, not a security
+boundary; the connected role is permitted to change the settings it relies
+on. For any deployment where the client is untrusted, give the server a
+role configured as described in [Database Roles](#database-roles).
 
 Use the following queries to monitor your query logs:
 
@@ -236,8 +298,8 @@ tail -f /tmp/pgedge-postgres-mcp.log | grep "Generated SQL"
 journalctl -u pgedge-postgres-mcp -f | grep "Generated SQL"
 ```
 
-While read-only protection is enforced, additional vigilance should be employed
-to detect:
+Even with a restricted role and read-only mode in place, you should watch
+for:
 
 - unusual patterns in natural language queries.
 - SQL injection attempts in query text.

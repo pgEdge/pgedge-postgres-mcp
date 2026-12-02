@@ -278,6 +278,9 @@ databases:
 
       # Allow LLM to execute write queries (INSERT, UPDATE, DELETE, etc.)
       # Default: false (read-only mode - highly recommended for production)
+      # Read-only mode is a guardrail, not a security boundary; also connect
+      # as a role with SELECT privileges only (see the Database Roles
+      # section of docs/guide/security_mgmt.md).
       # WARNING: Enabling this allows the AI to modify, delete, or corrupt data.
       # Only enable on development/test databases where data loss is acceptable.
       # The AI may execute destructive queries without confirmation.

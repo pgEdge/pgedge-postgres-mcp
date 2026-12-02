@@ -23,7 +23,7 @@ in minutes with your preferred client.
 - **Multiple LLM Support** - Anthropic Claude, OpenAI, or Ollama (local/free)
 - **Web Interface** - Modern React-based chat UI
 - **CLI Client** - Production chat client with Anthropic prompt caching
-- **Secure** - TLS, token/user authentication, read-only enforcement
+- **Secure** - TLS, token/user authentication, read-only guardrails
 
 How the MCP server works:
 
@@ -40,7 +40,7 @@ flowchart LR
 
 1. **Schema extraction** - The server loads table/column metadata from PostgreSQL.
 2. **Query generation** - The LLM converts natural language to SQL.
-3. **Safe execution** - Queries run in read-only transactions.
+3. **Read-only execution** - Queries run in read-only transactions.
 4. **Result formatting** - Answers are returned to the user.
 
 

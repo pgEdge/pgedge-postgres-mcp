@@ -17,11 +17,21 @@ import (
 	"pgedge-postgres-mcp/internal/sqltext"
 )
 
-// This file implements the textual half of the read-only guardrails. It is
-// deliberately the weakest of the layers protecting a read-only connection,
-// and it must never be the only one.
+// This file implements the textual half of the read-only guardrails.
 //
-// The layers, weakest to strongest:
+// Read-only mode is a guardrail against accidental writes, not a security
+// boundary. Every protection it applies runs inside this process or depends
+// on a setting that the connected role is entitled to change, and a text
+// check can only reject what it recognises. Bypasses are expected: more
+// exist than have been found, and no client-side check of SQL text can close
+// them all. Closing each one as it is reported is hardening. The security
+// boundary is the database: a role holding only the privileges it needs, as
+// described in docs/guide/security_mgmt.md, together with row-level security
+// and similar controls that PostgreSQL enforces.
+//
+// This guard is deliberately the weakest of the layers applied to a
+// read-only connection, and it must never be the only one. The layers,
+// weakest to strongest:
 //
 //  1. This guard, which inspects statement text and rejects constructs known
 //     to escape read-only mode. Being text based it can only ever reject what
@@ -33,11 +43,9 @@ import (
 //  4. Database privileges: a role with INSERT, UPDATE, DELETE and DDL
 //     revoked, which no amount of transaction-mode trickery can defeat.
 //
-// Layers 1 to 3 all live inside this process and all share one weakness: they
-// are settings that the connected role is entitled to change. Only layer 4 is
-// a genuine constraint, and it is the documented recommendation in
-// docs/guide/security_mgmt.md. Treat additions to this guard as a way of
-// closing known holes and generating audit evidence, not as a substitute.
+// Layers 1 to 3 are the guardrails, and layer 4 is the only genuine
+// constraint. Treat additions to this guard as a way of closing known holes
+// and generating audit evidence, not as a substitute for layer 4.
 //
 // In particular, this guard cannot see SQL that is built at runtime. A
 // user-defined function that runs a string through PL/pgSQL EXECUTE, or any

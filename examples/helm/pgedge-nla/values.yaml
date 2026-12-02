@@ -45,6 +45,9 @@ server:
     database: app
     user: app
     sslmode: prefer
+    # Read-only mode (allowWrites: false) is a guardrail, not a security
+    # boundary; also connect as a role with SELECT privileges only (see
+    # docs/guide/security_mgmt.md).
     allowWrites: false
 
   # Extra web origins (scheme://host[:port]) the server accepts from

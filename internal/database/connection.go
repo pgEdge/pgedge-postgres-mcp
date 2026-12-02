@@ -202,7 +202,9 @@ func (c *Client) ConnectTo(connStr string) error {
 	}
 
 	// Set read-only transaction mode at the session level unless writes are explicitly allowed.
-	// This provides defense-in-depth: even if query_database logic fails, writes are blocked.
+	// This is one of the read-only guardrails described in internal/tools/readonly_guard.go.
+	// The connected role is entitled to change it, so it is not a security boundary; only
+	// the role's database privileges are.
 	// We use AfterConnect instead of RuntimeParams because RuntimeParams sets startup
 	// parameters that connection poolers like PgBouncer and HAProxy do not support.
 	if c.dbConfig == nil || !c.dbConfig.AllowWrites {
