@@ -293,11 +293,13 @@ database, and run the following SQL once as the superuser. It is safe to
 run again; it creates the database and role only if they are missing.
 
 ```bash
-COMPOSE="docker-compose --env-file .env -f examples/docker-compose.production.yml"
-$COMPOSE up -d postgres
+compose() {
+    docker-compose --env-file .env -f examples/docker-compose.production.yml "$@"
+}
+compose up -d postgres
 # Wait until PostgreSQL accepts connections
-until $COMPOSE exec -T postgres pg_isready -h 127.0.0.1 -q; do sleep 1; done
-$COMPOSE exec -T postgres \
+until compose exec -T postgres pg_isready -h 127.0.0.1 -q; do sleep 1; done
+compose exec -T postgres \
     psql -v ON_ERROR_STOP=1 -U postgres -d postgres <<'EOSQL'
 \getenv dbname POSTGRES_DB
 \getenv app_password APP_DB_PASSWORD
@@ -321,7 +323,7 @@ GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO app;
 EOSQL
-$COMPOSE up -d --remove-orphans
+compose up -d --remove-orphans
 ```
 
 Grant `USAGE` and `SELECT` in the same way on any other schema the MCP
