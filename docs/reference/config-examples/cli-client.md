@@ -39,7 +39,7 @@ All configuration options can be overridden with command line flags:
     -mcp-auth-mode token \
     -mcp-token your-mcp-token \
     -llm-provider anthropic \
-    -llm-model claude-opus-4-8 \
+    -llm-model claude-opus-5-5 \
     -anthropic-api-key your-anthropic-key \
     -no-color
 ```
@@ -313,7 +313,7 @@ llm:
     provider: anthropic
 
     # Model to use
-    # Anthropic models: claude-sonnet-5-5, claude-opus-4-8, etc.
+    # Anthropic models: claude-sonnet-5-5, claude-opus-5-5, etc.
     # OpenAI models: gpt-5-main, gpt-5-thinking, gpt-6-luna, gpt-4-turbo, gpt-3.5-turbo, etc.
     # Gemini models: gemini-2.5-flash, gemini-2.5-pro, etc.
     # Ollama models: llama3, llama3.1, mistral, gpt-oss:20b, etc.

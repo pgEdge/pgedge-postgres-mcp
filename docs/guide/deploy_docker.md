@@ -182,7 +182,7 @@ You also need to specify the LLM provider information in the `LLM CONFIGURATION 
 PGEDGE_LLM_PROVIDER=anthropic
 
 # Default LLM model for chat clients
-# Anthropic: claude-sonnet-5-5, claude-opus-4-8, etc.
+# Anthropic: claude-sonnet-5-5, claude-opus-5-5, etc.
 # OpenAI: gpt-6-luna, gpt-4-turbo, etc.
 # Gemini: gemini-2.5-flash, gemini-2.5-pro, etc.
 # Ollama: llama3, mistral, etc.
