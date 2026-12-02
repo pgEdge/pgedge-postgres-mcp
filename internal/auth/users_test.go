@@ -11,6 +11,7 @@
 package auth
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -421,6 +422,76 @@ func TestAuthenticateUser(t *testing.T) {
 	})
 }
 
+// TestAuthenticateUser_FailuresIndistinguishable checks that an unknown
+// user, a disabled or locked-out user, and a wrong password all fail
+// with the same error, so the message does not tell an unauthenticated
+// caller which case applied.
+func TestAuthenticateUser_FailuresIndistinguishable(t *testing.T) {
+	tests := []struct {
+		name     string
+		setup    func(*UserStore)
+		username string
+		password string
+	}{
+		{
+			name:     "unknown user",
+			username: "nobody",
+			password: "password123",
+		},
+		{
+			name: "disabled user with correct password",
+			setup: func(s *UserStore) {
+				if err := s.DisableUser("testuser"); err != nil {
+					t.Fatal(err)
+				}
+			},
+			username: "testuser",
+			password: "password123",
+		},
+		{
+			name: "locked-out user with correct password",
+			setup: func(s *UserStore) {
+				for i := 0; i < 2; i++ {
+					_, _, _ = s.AuthenticateUser("testuser", "wrong", 2)
+				}
+				if s.IsActive("testuser") {
+					t.Fatal("account was not locked out")
+				}
+			},
+			username: "testuser",
+			password: "password123",
+		},
+		{
+			name:     "wrong password",
+			username: "testuser",
+			password: "wrongpassword",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := InitializeUserStore()
+			if err := store.AddUser("testuser", "password123", "Test User"); err != nil {
+				t.Fatal(err)
+			}
+			if tt.setup != nil {
+				tt.setup(store)
+			}
+
+			_, _, err := store.AuthenticateUser(tt.username, tt.password, 2)
+			if !errors.Is(err, ErrInvalidCredentials) {
+				t.Fatalf("AuthenticateUser: got %v, want ErrInvalidCredentials", err)
+			}
+			if got := err.Error(); got != "invalid username or password" {
+				t.Errorf("AuthenticateUser message = %q", got)
+			}
+			if err := store.VerifyCredentials(tt.username, tt.password, 0); !errors.Is(err, ErrInvalidCredentials) {
+				t.Errorf("VerifyCredentials: got %v, want ErrInvalidCredentials", err)
+			}
+		})
+	}
+}
+
 // TestValidateSessionToken tests session token validation
 func TestValidateSessionToken(t *testing.T) {
 	t.Run("validates valid session token", func(t *testing.T) {
@@ -753,8 +824,8 @@ func TestAuthenticateUser_WithAccountLockout(t *testing.T) {
 			t.Fatal("Expected authentication to fail for locked account")
 		}
 
-		if err.Error() != "user account is disabled" {
-			t.Errorf("Expected 'user account is disabled' error, got: %v", err)
+		if !errors.Is(err, ErrInvalidCredentials) {
+			t.Errorf("Expected ErrInvalidCredentials for a locked account, got: %v", err)
 		}
 	})
 }

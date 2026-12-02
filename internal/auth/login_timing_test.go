@@ -11,6 +11,7 @@
 package auth
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -327,8 +328,8 @@ func TestVerifyCredentials_UserChangedDuringComparison(t *testing.T) {
 
 			select {
 			case err := <-done:
-				if err == nil {
-					t.Fatal("login succeeded against a user changed during the comparison")
+				if !errors.Is(err, ErrInvalidCredentials) {
+					t.Fatalf("login against a user changed during the comparison returned %v, want %v", err, ErrInvalidCredentials)
 				}
 			case <-time.After(waitDeadline):
 				t.Fatal("timed out waiting for the login")
