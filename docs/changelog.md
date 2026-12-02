@@ -26,9 +26,6 @@ and this project adheres to
   written in an untrusted or unrecognised procedural language.
   `select_database_connection` is marked as neither read-only nor
   destructive, since it changes the database that later calls use.
-- The CLI and web clients no longer ask for confirmation before a tool
-  that is not read-only but declares `destructiveHint` false, such as
-  `select_database_connection`.
 
 ### Fixed
 
