@@ -281,6 +281,47 @@ options. At minimum, you need:
   Server connects as
 - `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` - LLM provider API key
 
+**Upgrading an Existing Deployment:**
+
+Earlier versions of this example connected the MCP Server as the `postgres`
+superuser. PostgreSQL runs the scripts that create the `app` role and
+database only when it initialises an empty data directory, so an existing
+`postgres-data` volume has neither, and the server fails with
+`role "app" does not exist`. Set `APP_DB_PASSWORD` (and `POSTGRES_DB`, if
+your data lives in a database other than `app`) in `.env`, start only the
+database, and run the following SQL once as the superuser. It is safe to
+run again; it creates the database and role only if they are missing, and
+leaves an existing role's password unchanged.
+
+```bash
+docker-compose -f examples/docker-compose.production.yml up -d postgres
+docker-compose -f examples/docker-compose.production.yml exec -T postgres \
+    psql -v ON_ERROR_STOP=1 -U postgres -d postgres <<'EOSQL'
+\getenv dbname POSTGRES_DB
+\getenv app_password APP_DB_PASSWORD
+SELECT format('CREATE DATABASE %I', :'dbname')
+    WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'dbname') \gexec
+SELECT format('CREATE ROLE app LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB '
+              'NOCREATEROLE NOREPLICATION NOBYPASSRLS', :'app_password')
+    WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'app') \gexec
+\connect :dbname
+REVOKE ALL ON DATABASE :"dbname" FROM PUBLIC;
+GRANT CONNECT ON DATABASE :"dbname" TO app;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION lo_create(oid), lo_creat(integer),
+    lo_from_bytea(oid, bytea), lo_put(oid, bigint, bytea) FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO app;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO app;
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO app;
+EOSQL
+docker-compose -f examples/docker-compose.production.yml up -d
+```
+
+Grant `USAGE` and `SELECT` in the same way on any other schema the MCP
+Server should read.
+
 ---
 
 ## Kubernetes Deployment (Helm Chart)

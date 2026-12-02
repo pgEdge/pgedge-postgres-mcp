@@ -992,7 +992,7 @@ services:
         target: /docker-entrypoint-initdb.d/02-enable-extensions.sh
         mode: 0755
     ports:
-      - "$($script:DemoPort):5432"
+      - "127.0.0.1:$($script:DemoPort):5432"
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d northwind"]
@@ -1018,13 +1018,15 @@ configs:
       # The MCP Server connects as "app", a role that can read the
       # Northwind data but owns nothing and cannot change anything.
       echo "Creating the read-only app role..."
-      psql -v ON_ERROR_STOP=1 --username "`$`$POSTGRES_USER" --dbname "`$`$POSTGRES_DB" \
-        -v app_password="`$`$APP_DB_PASSWORD" <<'EOSQL'
+      psql -v ON_ERROR_STOP=1 --username "`$`$POSTGRES_USER" --dbname "`$`$POSTGRES_DB" <<'EOSQL'
+      \getenv app_password APP_DB_PASSWORD
       CREATE ROLE app LOGIN PASSWORD :'app_password'
           NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
       REVOKE ALL ON DATABASE :"DBNAME" FROM PUBLIC;
       GRANT CONNECT ON DATABASE :"DBNAME" TO app;
       REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+      REVOKE EXECUTE ON FUNCTION lo_create(oid), lo_creat(integer),
+          lo_from_bytea(oid, bytea), lo_put(oid, bigint, bytea) FROM PUBLIC;
       GRANT USAGE ON SCHEMA northwind TO app;
       GRANT SELECT ON ALL TABLES IN SCHEMA northwind TO app;
       GRANT SELECT ON ALL SEQUENCES IN SCHEMA northwind TO app;

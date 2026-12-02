@@ -95,7 +95,7 @@ services:
     ports:
       - "${SERVER_PORT:-8080}:8080"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/health"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health || curl -fsS -o /dev/null http://127.0.0.1:8080/health"]
       interval: 30s
       timeout: 3s
       retries: 3
@@ -126,7 +126,7 @@ services:
     ports:
       - "${WEB_PORT:-80}:8081"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8081/health"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081/health || curl -fsS -o /dev/null http://127.0.0.1:8081/health"]
       interval: 30s
       timeout: 3s
       retries: 3
@@ -168,13 +168,15 @@ configs:
       # the public schema but owns nothing and cannot change anything. If you
       # enable allow_writes, grant it write privileges on specific tables only.
       echo "Creating the read-only app role..."
-      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" \
-        -v app_password="$$APP_DB_PASSWORD" <<'EOSQL'
+      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" <<'EOSQL'
+      \getenv app_password APP_DB_PASSWORD
       CREATE ROLE app LOGIN PASSWORD :'app_password'
           NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
       REVOKE ALL ON DATABASE :"DBNAME" FROM PUBLIC;
       GRANT CONNECT ON DATABASE :"DBNAME" TO app;
       REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+      REVOKE EXECUTE ON FUNCTION lo_create(oid), lo_creat(integer),
+          lo_from_bytea(oid, bytea), lo_put(oid, bigint, bytea) FROM PUBLIC;
       GRANT USAGE ON SCHEMA public TO app;
       GRANT SELECT ON ALL TABLES IN SCHEMA public TO app;
       GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO app;

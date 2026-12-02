@@ -183,11 +183,11 @@ MCP Server API:
   Bearer Token: demo-token-12345
 ```
 
-The MCP Server connects to the database as the `app` role. The `app` role
-can read the Northwind data; it cannot change data, create objects, or
-install extensions. The `postgres` superuser loads the data and is reserved
-for administration. To create a similar role for your own database, see
-[Managing Security](security_mgmt.md).
+The MCP Server connects to the database as the `app` role. The `app` role can
+read the Northwind data; it cannot change data, create tables or other schema
+objects, create large objects, or install extensions. The `postgres` superuser
+loads the data and is reserved for administration. To create a similar role for
+your own database, see [Managing Security](security_mgmt.md).
 
 Then, you can navigate to the address of the Web Client 
 (`http://localhost:8081`) and query the server:
