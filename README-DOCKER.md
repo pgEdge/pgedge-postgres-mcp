@@ -316,11 +316,15 @@ GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO app;
 EOSQL
-docker-compose -f examples/docker-compose.production.yml up -d
+docker-compose -f examples/docker-compose.production.yml up -d --remove-orphans
 ```
 
 Grant `USAGE` and `SELECT` in the same way on any other schema the MCP
 Server should read.
+
+The `--remove-orphans` option removes the container of the server service
+from earlier versions of this example, which was named `pgedge-postgres-mcp`
+and still holds that container name.
 
 ---
 

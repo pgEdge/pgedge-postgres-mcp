@@ -933,6 +933,14 @@ function Connect-ExistingAuto {
 # --- Remove old demo containers ------------------------------------------
 
 function Remove-OldDemos {
+    # The demo database lives in a named volume that outlives its container.
+    # Remove it too: a volume from an earlier install has no "app" role, and
+    # PostgreSQL only creates one when it initialises an empty volume.
+    $oldCompose = Join-Path $DemoDir "docker-compose.yml"
+    if (Test-Path $oldCompose) {
+        Write-Info "Resetting the previous demo database (Northwind is reloaded)..."
+        & docker compose -f $oldCompose down -v 2>$null | Out-Null
+    }
     try {
         $old = & docker ps -a --filter "name=pgedge-demo-" --format '{{.Names}}' 2>$null
     } catch { return }
