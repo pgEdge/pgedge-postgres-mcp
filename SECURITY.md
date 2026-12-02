@@ -29,10 +29,13 @@ client side can never recognise them all.
 The security boundary is the database itself: a role that holds only the
 privileges it needs, as described in
 [Database Roles](docs/guide/security_mgmt.md#database-roles). Such a role
-has `SELECT` privileges only, holds no write or DDL privileges, cannot
-execute functions such as `dblink`, and is neither a superuser nor the owner
-of the tables it reads. Row-level security and other controls that
-PostgreSQL enforces belong to the same boundary.
+has `SELECT` privileges only and holds no write or DDL privileges. It is
+not a superuser, not a member of `pg_write_server_files`, and does not own
+the tables it reads. PostgreSQL grants `EXECUTE` on functions such as
+`dblink` to `PUBLIC` when the extension is installed, so a role is only
+correctly configured once that privilege has been revoked. Row-level
+security and other controls that PostgreSQL enforces belong to the same
+boundary.
 
 We assess reports about read-only mode as follows:
 

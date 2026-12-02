@@ -104,19 +104,23 @@ connection:
 - A read-only access mode requested as part of `BEGIN` itself, so
   the transaction is never briefly writable and the mode cannot
   fail to apply separately.
-- A session-level `default_transaction_read_only` setting applied
-  when each database connection is established, and re-applied
-  when the connection returns to the pool. A connection whose
-  state cannot be confirmed is discarded rather than reused.
+- A session state applied when each database connection is
+  established, and re-applied when the connection returns to the
+  pool. The session runs as the role it logged in as, with
+  `default_transaction_read_only` on, `standard_conforming_strings`
+  on, and `client_encoding` set to `UTF8`. A connection whose state
+  cannot be confirmed is discarded rather than reused.
 - A statement guard that rejects constructs known to escape
   read-only mode. These include read-write transaction modes,
   `SET SESSION CHARACTERISTICS`, `RESET ALL`, `DISCARD`,
   transaction control, `SET ROLE`, `SET SESSION AUTHORIZATION`,
   `ALTER ROLE`, `ALTER USER`, `ALTER DATABASE`, changes to the
-  `transaction_read_only` or `default_transaction_read_only`
-  settings, and operations whose effects fall outside the
-  transaction altogether, such as `DO` blocks,
-  `COPY ... TO PROGRAM`, server-side file functions, and `dblink`.
+  `transaction_read_only`, `default_transaction_read_only`,
+  `standard_conforming_strings`, or `client_encoding` settings,
+  functions that run SQL given to them as a string, and operations
+  whose effects fall outside the transaction altogether, such as
+  `DO` blocks, `COPY ... TO PROGRAM`, `COPY` to a server file,
+  server-side file functions, and `dblink`.
   The guard also refuses more than one statement in a single
   request, since a batch lets a rejected construct travel behind an
   innocuous leading statement.

@@ -108,17 +108,25 @@ grants to `PUBLIC` as well; before PostgreSQL 15, `PUBLIC` holds `CREATE`
 on the `public` schema by default.
 
 Table privileges do not restrain everything a query can reach.
-`COPY ... TO PROGRAM`, the server-side file functions, untrusted
-procedural languages such as `plpython3u` and `plperlu`, and `dblink` all
-act outside the current transaction. Avoid installing these on databases
-exposed to the server, and revoke `EXECUTE` on the functions where they
-are already present. PostgreSQL grants `EXECUTE` on new functions to
-`PUBLIC` by default; revoke the privilege from `PUBLIC` and grant it back
-only to the roles that need it.
+`COPY ... TO PROGRAM`, `COPY` to a server file, the server-side file
+functions such as `lo_export`, untrusted procedural languages such as
+`plpython3u` and `plperlu`, and `dblink` all act outside the current
+transaction. A superuser or a member of `pg_write_server_files` can write
+server files whatever other privileges are revoked, so never give the
+server such a role. Avoid installing `dblink` and the untrusted languages
+on databases exposed to the server, and revoke `EXECUTE` on the functions
+where they are already present. PostgreSQL grants `EXECUTE` on new
+functions to `PUBLIC` by default; revoke the privilege from `PUBLIC` and
+grant it back only to the roles that need it.
+
+The `tablefunc` and `xml2` extensions deserve the same treatment. Their
+`crosstab`, `connectby`, and `xpath_table` functions run SQL that is given
+to them as a string, so a call to `dblink` inside that string never
+appears in the query text.
 
 In the following example, a `DO` block revokes `EXECUTE` from `PUBLIC` on
-every function in the `dblink` extension; run the block as a superuser or
-as the owner of the extension:
+every function in the `dblink`, `tablefunc`, and `xml2` extensions; run
+the block as a superuser or as the owner of the extensions:
 
 ```sql
 DO $$
@@ -132,7 +140,7 @@ BEGIN
         WHERE d.classid = 'pg_proc'::regclass
           AND d.refclassid = 'pg_extension'::regclass
           AND d.deptype = 'e'
-          AND e.extname = 'dblink'
+          AND e.extname IN ('dblink', 'tablefunc', 'xml2')
     LOOP
         EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', fn);
     END LOOP;
@@ -149,9 +157,10 @@ SELECT has_function_privilege('mcp_readonly', 'dblink_exec(text)',
                               'EXECUTE');
 ```
 
-The server refuses `dblink` and the server-side file functions by name
-on a read-only connection. A check of the query text cannot see SQL
-that a function builds at runtime, such as PL/pgSQL `EXECUTE`.
+The server refuses `dblink`, the server-side file functions, and the
+functions that run SQL given as a string by name on a read-only
+connection. A check of the query text cannot see SQL that a function
+builds at runtime, such as PL/pgSQL `EXECUTE`.
 Revoking `EXECUTE` on `dblink` and the role's write privileges remains
 the control that holds in every case.
 
