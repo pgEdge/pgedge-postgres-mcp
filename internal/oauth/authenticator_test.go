@@ -87,6 +87,37 @@ func TestUserStoreAuthenticatorRateLimited(t *testing.T) {
 	}
 }
 
+// TestUserStoreAuthenticatorSuccessKeepsFailures pins the fix for
+// GHSA-pc3g-fh25-w8wr: a successful login must not clear failures
+// recorded from the same address, or an attacker holding one valid
+// account could interleave logins to it between guesses at another and
+// never reach the limit.
+func TestUserStoreAuthenticatorSuccessKeepsFailures(t *testing.T) {
+	store := newUserStore(t)
+	if err := store.AddUser("bob", "battery staple", "test"); err != nil {
+		t.Fatal(err)
+	}
+	rl := auth.NewRateLimiter(15, 3)
+	defer rl.Stop()
+	a := &UserStoreAuthenticator{Users: store, RateLimiter: rl}
+	ctx := context.Background()
+	const ip = "192.0.2.1"
+
+	for i := 0; i < 3; i++ {
+		if _, err := a.Authenticate(ctx, "bob", "guess", ip); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("guess %d: %v", i, err)
+		}
+		if i < 2 {
+			if _, err := a.Authenticate(ctx, "alice", "correct horse", ip); err != nil {
+				t.Fatalf("own login after guess %d: %v", i, err)
+			}
+		}
+	}
+	if _, err := a.Authenticate(ctx, "bob", "battery staple", ip); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("expected the address to be rate limited, got %v", err)
+	}
+}
+
 func TestUserStoreAuthenticatorLockout(t *testing.T) {
 	a := &UserStoreAuthenticator{Users: newUserStore(t), MaxFailedAttempts: 1}
 	_, _ = a.Authenticate(context.Background(), "alice", "wrong", "")

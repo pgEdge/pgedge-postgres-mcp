@@ -74,9 +74,8 @@ func (a *UserStoreAuthenticator) Authenticate(ctx context.Context, username, pas
 		return "", ErrInvalidCredentials
 	}
 
-	if a.RateLimiter != nil && clientIP != "" {
-		a.RateLimiter.Reset(clientIP)
-	}
-
+	// Failures recorded against the address are left to age out of the
+	// window rather than cleared on success, since they may belong to
+	// guesses at other accounts; see authenticate_user.go.
 	return username, nil
 }

@@ -92,31 +92,6 @@ func TestRateLimiter_MultipleIPs(t *testing.T) {
 	}
 }
 
-func TestRateLimiter_Reset(t *testing.T) {
-	rl := NewRateLimiter(1, 3)
-	defer rl.Stop()
-
-	ipAddress := "192.168.1.100"
-
-	// Record 3 attempts
-	for i := 0; i < 3; i++ {
-		rl.RecordFailedAttempt(ipAddress)
-	}
-
-	// Should be blocked
-	if rl.IsAllowed(ipAddress) {
-		t.Error("IP should be blocked after 3 attempts")
-	}
-
-	// Reset
-	rl.Reset(ipAddress)
-
-	// Should be allowed again
-	if !rl.IsAllowed(ipAddress) {
-		t.Error("IP should be allowed after reset")
-	}
-}
-
 func TestRateLimiter_GetRemainingAttempts(t *testing.T) {
 	rl := NewRateLimiter(1, 5)
 	defer rl.Stop()

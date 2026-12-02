@@ -85,15 +85,6 @@ func (rl *RateLimiter) RecordFailedAttempt(ipAddress string) {
 	}
 }
 
-// Reset clears all failed attempts for an IP address
-// This can be called after a successful authentication
-func (rl *RateLimiter) Reset(ipAddress string) {
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
-
-	delete(rl.attempts, ipAddress)
-}
-
 // cleanupLoop periodically removes old entries that are outside the time window
 func (rl *RateLimiter) cleanupLoop() {
 	ticker := time.NewTicker(rl.cleanupInterval)

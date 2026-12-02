@@ -98,10 +98,11 @@ func AuthenticateUserTool(userStore *auth.UserStore, rateLimiter *auth.RateLimit
 				return mcp.ToolResponse{}, fmt.Errorf("authentication failed: %w", err)
 			}
 
-			// Reset rate limit on successful authentication
-			if rateLimiter != nil && ipAddress != "" {
-				rateLimiter.Reset(ipAddress)
-			}
+			// A successful login deliberately leaves the address's
+			// recorded failures in place, to age out of the window.
+			// Clearing them here would let anyone holding one valid
+			// account interleave logins to it between guesses at
+			// another, keeping the count under the limit indefinitely.
 
 			// Return session token and expiration as JSON in the text response
 			// The client will parse this to extract the token

@@ -294,3 +294,44 @@ func TestAuthenticateUserTool_WithRateLimiter(t *testing.T) {
 		t.Error("expected success response")
 	}
 }
+
+// TestAuthenticateUserTool_SuccessKeepsFailures pins the fix for
+// GHSA-pc3g-fh25-w8wr: a successful login must not clear failures
+// recorded from the same address against other usernames.
+func TestAuthenticateUserTool_SuccessKeepsFailures(t *testing.T) {
+	userStore := auth.InitializeUserStore()
+	for _, u := range []string{"attacker", "victim"} {
+		if err := userStore.AddUser(u, u+"-password", "test user"); err != nil {
+			t.Fatalf("failed to add user %s: %v", u, err)
+		}
+	}
+	rateLimiter := auth.NewRateLimiter(15, 3)
+	defer rateLimiter.Stop()
+	tool := AuthenticateUserTool(userStore, rateLimiter, 0)
+	ctx := context.WithValue(context.Background(), auth.IPAddressContextKey, "192.0.2.1")
+
+	login := func(username, password string) error {
+		_, err := tool.Handler(map[string]interface{}{
+			"__context": ctx,
+			"username":  username,
+			"password":  password,
+		})
+		return err
+	}
+
+	for i := 0; i < 3; i++ {
+		if err := login("victim", "guess"); err == nil {
+			t.Fatalf("guess %d unexpectedly succeeded", i)
+		}
+		if i < 2 {
+			if err := login("attacker", "attacker-password"); err != nil {
+				t.Fatalf("own login after guess %d: %v", i, err)
+			}
+		}
+	}
+
+	err := login("victim", "victim-password")
+	if err == nil || !strings.Contains(err.Error(), "too many failed authentication attempts") {
+		t.Fatalf("expected the address to be rate limited, got %v", err)
+	}
+}
