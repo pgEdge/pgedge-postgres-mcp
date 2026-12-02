@@ -307,8 +307,9 @@ SELECT format('CREATE DATABASE %I', :'dbname')
 SELECT format('CREATE ROLE app LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB '
               'NOCREATEROLE NOREPLICATION NOBYPASSRLS', :'app_password')
     WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'app') \gexec
--- An app role that already existed keeps its password; strip extra powers
-ALTER ROLE app NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+-- Bring an app role that already existed into line
+ALTER ROLE app PASSWORD :'app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE
+    NOREPLICATION NOBYPASSRLS;
 \connect :dbname
 REVOKE ALL ON DATABASE :"dbname" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"dbname" TO app;
@@ -326,6 +327,12 @@ docker-compose -f examples/docker-compose.production.yml up -d --remove-orphans
 
 Grant `USAGE` and `SELECT` in the same way on any other schema the MCP
 Server should read.
+
+The SQL sets the password of an existing `app` role to `APP_DB_PASSWORD`. It
+does not remove table ownership, write grants or role memberships that role
+already has, so use it only if it was created for the MCP Server. The SQL also
+revokes `CONNECT` on the database from `PUBLIC`; grant `CONNECT` explicitly to
+any other non-superuser role that connects to it, such as a monitoring role.
 
 If the SQL reports an error, fix the cause and run it again before starting the
 remaining services. The `--remove-orphans` option removes the container of the
