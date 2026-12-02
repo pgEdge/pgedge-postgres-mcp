@@ -12,7 +12,8 @@ and this project adheres to
 ### Fixed
 
 - The `-remove-token` option no longer panics when the identifier is
-  longer than a stored token hash; it now matches no token. The
+  longer than a stored token hash; such an identifier cannot match
+  that hash, although it still removes a token whose ID it equals. The
   `-list-tokens` option no longer panics on a token file holding a hash
   shorter than 12 characters; it shows such a hash in full.
 
