@@ -11,10 +11,15 @@
 package auth
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // waitDeadline bounds every wait in these tests, so that a comparison
@@ -351,6 +356,69 @@ func TestVerifyCredentials_UserChangedDuringComparison(t *testing.T) {
 			}
 			if failures != tt.wantFailures {
 				t.Errorf("failed attempts = %d, want %d", failures, tt.wantFailures)
+			}
+		})
+	}
+}
+
+// warmChildEnv names the environment variable that makes
+// TestUserStoreWarmsDummyPasswordHash run one case in a child process.
+const warmChildEnv = "PGEDGE_TEST_WARM_DUMMY_HASH"
+
+// TestUserStoreWarmsDummyPasswordHash checks that creating a user store
+// generates the dummy hash in the background, so that the first unknown
+// or disabled login only compares against it rather than generating it
+// first. The hash is generated once per process and other tests trigger
+// it, so each constructor is checked in a fresh child process.
+func TestUserStoreWarmsDummyPasswordHash(t *testing.T) {
+	constructors := map[string]func(t *testing.T){
+		"InitializeUserStore": func(t *testing.T) { InitializeUserStore() },
+		"LoadUserStore": func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "users.yaml")
+			if err := os.WriteFile(path, []byte("users: {}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadUserStore(path); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+
+	if name := os.Getenv(warmChildEnv); name != "" {
+		construct, ok := constructors[name]
+		if !ok {
+			t.Fatalf("unknown constructor %q", name)
+		}
+		if dummyPasswordHashReady.Load() {
+			t.Fatal("dummy hash generated before any user store was created")
+		}
+		construct(t)
+		deadline := time.Now().Add(waitDeadline)
+		for !dummyPasswordHashReady.Load() {
+			if time.Now().After(deadline) {
+				t.Fatal("timed out waiting for the dummy hash to be generated")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		cost, err := bcrypt.Cost([]byte(dummyPasswordHash()))
+		if err != nil {
+			t.Fatalf("dummy hash is not a bcrypt hash: %v", err)
+		}
+		if cost != hashCost {
+			t.Fatalf("dummy hash cost = %d, want %d", cost, hashCost)
+		}
+		return
+	}
+
+	t.Parallel()
+	for name := range constructors {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.Command(os.Args[0],
+				"-test.run=^TestUserStoreWarmsDummyPasswordHash$")
+			cmd.Env = append(os.Environ(), warmChildEnv+"="+name)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("child process failed: %v\n%s", err, out)
 			}
 		})
 	}

@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -323,14 +324,35 @@ var hashCost = BcryptCost
 // dummyPasswordHash returns a bcrypt hash of an unguessable value,
 // generated once at the cost HashPassword uses. It is generated lazily
 // rather than at package initialisation, since a cost-12 hash takes a
-// noticeable fraction of a second.
+// noticeable fraction of a second, and warmDummyPasswordHash starts it
+// in the background when a user store is created, so that the first
+// failed login does not pay for generating it as well as comparing it.
 var dummyPasswordHash = sync.OnceValue(func() string {
+	defer dummyPasswordHashReady.Store(true)
 	h, err := bcrypt.GenerateFromPassword([]byte(rand.Text()), hashCost)
 	if err != nil {
 		return ""
 	}
 	return string(h)
 })
+
+// dummyPasswordHashReady reports whether dummyPasswordHash has finished
+// generating, without waiting for it or starting it.
+var dummyPasswordHashReady atomic.Bool
+
+// warmDummyPasswordHashOnce ensures at most one warming goroutine is
+// started per process, however many user stores are created.
+var warmDummyPasswordHashOnce sync.Once
+
+// warmDummyPasswordHash starts generating the dummy hash in a goroutine
+// if it has not already been started. The goroutine only calls
+// dummyPasswordHash, so it ends once the hash is generated, and a login
+// that arrives first simply waits for the same generation to finish.
+func warmDummyPasswordHash() {
+	warmDummyPasswordHashOnce.Do(func() {
+		go dummyPasswordHash()
+	})
+}
 
 // comparePassword is the single bcrypt comparison every login attempt
 // makes, against the user's hash or, for an unknown or disabled user,
@@ -393,6 +415,7 @@ func LoadUserStore(path string) (*UserStore, error) {
 
 	store.path = path // Store path for auto-reloading
 
+	warmDummyPasswordHash()
 	return &store, nil
 }
 
@@ -823,6 +846,7 @@ func GetDefaultUserPath(binaryPath string) string {
 
 // InitializeUserStore creates a new empty user store
 func InitializeUserStore() *UserStore {
+	warmDummyPasswordHash()
 	return &UserStore{
 		Users: make(map[string]*User),
 	}
