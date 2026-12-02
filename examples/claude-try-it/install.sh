@@ -947,7 +947,7 @@ cleanup_old_demos() {
   # Remove it too: a volume from an earlier install has no "app" role, and
   # PostgreSQL only creates one when it initialises an empty volume.
   if [ -f "$DEMO_DIR/docker-compose.yml" ]; then
-    info "Resetting the previous demo database (Northwind is reloaded)..."
+    warn "Removing the previous demo database; anything you added to it is lost."
     docker compose -f "$DEMO_DIR/docker-compose.yml" down -v >/dev/null 2>&1 \
       || docker-compose -f "$DEMO_DIR/docker-compose.yml" down -v >/dev/null 2>&1 \
       || true

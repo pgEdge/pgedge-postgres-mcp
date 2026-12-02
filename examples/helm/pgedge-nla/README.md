@@ -36,6 +36,8 @@ and grants the `app` role read access to the tables in the `public` schema:
 
 ```sql
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION lo_create(oid), lo_creat(integer),
+    lo_from_bytea(oid, bytea), lo_put(oid, bigint, bytea) FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO app;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO app;

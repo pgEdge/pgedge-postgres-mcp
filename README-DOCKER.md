@@ -261,13 +261,13 @@ cp examples/.env.example .env
 # Edit .env with your values
 
 # Start production stack
-docker-compose -f examples/docker-compose.production.yml up -d
+docker-compose --env-file .env -f examples/docker-compose.production.yml up -d
 
 # View logs
-docker-compose -f examples/docker-compose.production.yml logs -f
+docker-compose --env-file .env -f examples/docker-compose.production.yml logs -f
 
 # Stop stack
-docker-compose -f examples/docker-compose.production.yml down
+docker-compose --env-file .env -f examples/docker-compose.production.yml down
 ```
 
 **Required Environment Variables:**
@@ -290,15 +290,14 @@ database only when it initialises an empty data directory, so an existing
 `role "app" does not exist`. Set `APP_DB_PASSWORD` (and `POSTGRES_DB`, if
 your data lives in a database other than `app`) in `.env`, start only the
 database, and run the following SQL once as the superuser. It is safe to
-run again; it creates the database and role only if they are missing, and
-leaves an existing role's password unchanged.
+run again; it creates the database and role only if they are missing.
 
 ```bash
-docker-compose -f examples/docker-compose.production.yml up -d postgres
+COMPOSE="docker-compose --env-file .env -f examples/docker-compose.production.yml"
+$COMPOSE up -d postgres
 # Wait until PostgreSQL accepts connections
-until docker-compose -f examples/docker-compose.production.yml exec -T \
-    postgres pg_isready -h 127.0.0.1 -q; do sleep 1; done
-docker-compose -f examples/docker-compose.production.yml exec -T postgres \
+until $COMPOSE exec -T postgres pg_isready -h 127.0.0.1 -q; do sleep 1; done
+$COMPOSE exec -T postgres \
     psql -v ON_ERROR_STOP=1 -U postgres -d postgres <<'EOSQL'
 \getenv dbname POSTGRES_DB
 \getenv app_password APP_DB_PASSWORD
@@ -322,7 +321,7 @@ GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO app;
 EOSQL
-docker-compose -f examples/docker-compose.production.yml up -d --remove-orphans
+$COMPOSE up -d --remove-orphans
 ```
 
 Grant `USAGE` and `SELECT` in the same way on any other schema the MCP

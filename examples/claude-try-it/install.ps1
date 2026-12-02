@@ -938,7 +938,7 @@ function Remove-OldDemos {
     # PostgreSQL only creates one when it initialises an empty volume.
     $oldCompose = Join-Path $DemoDir "docker-compose.yml"
     if (Test-Path $oldCompose) {
-        Write-Info "Resetting the previous demo database (Northwind is reloaded)..."
+        Write-Warn "Removing the previous demo database; anything you added to it is lost."
         # Compose reports progress on stderr, which Windows PowerShell 5.1
         # turns into a terminating error under 'Stop'.
         $prevPref = $ErrorActionPreference

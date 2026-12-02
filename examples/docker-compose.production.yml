@@ -14,11 +14,11 @@ services:
     environment:
       # Superuser for administration; the MCP Server does not use it
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       # The database is owned by the postgres superuser, not by app
       POSTGRES_DB: ${POSTGRES_DB:-app}
       # Password for the read-only "app" role the MCP Server connects as
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
     volumes:
       - postgres-data:/var/lib/postgresql/data
       # Optional schema and data, loaded as the postgres superuser before
@@ -71,7 +71,7 @@ services:
       PGEDGE_DB_PORT: 5432
       PGEDGE_DB_NAME: ${POSTGRES_DB:-app}
       PGEDGE_DB_USER: app
-      PGEDGE_DB_PASSWORD: ${APP_DB_PASSWORD}
+      PGEDGE_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
       PGEDGE_DB_SSLMODE: disable
       PGEDGE_MCP_LOG_LEVEL: ${LOG_LEVEL:-info}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
