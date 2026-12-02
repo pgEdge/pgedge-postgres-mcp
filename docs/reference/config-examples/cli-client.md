@@ -111,7 +111,7 @@ mcp:
 
 llm:
     provider: openai
-    model: gpt-5-main
+    model: gpt-6-luna
     # Set PGEDGE_OPENAI_API_KEY environment variable
 ```
 
@@ -314,7 +314,7 @@ llm:
 
     # Model to use
     # Anthropic models: claude-sonnet-5-5, claude-opus-5-5, etc.
-    # OpenAI models: gpt-5-main, gpt-5-thinking, gpt-6-luna, gpt-4-turbo, gpt-3.5-turbo, etc.
+    # OpenAI models: gpt-6-luna, gpt-5-main, gpt-5-thinking, gpt-4-turbo, gpt-3.5-turbo, etc.
     # Gemini models: gemini-2.5-flash, gemini-2.5-pro, etc.
     # Ollama models: llama3, llama3.1, mistral, gpt-oss:20b, etc.
     # Default: claude-sonnet-5-5 (anthropic), gpt-6-luna (openai),

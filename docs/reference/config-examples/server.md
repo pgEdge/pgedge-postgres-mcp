@@ -382,11 +382,11 @@ llm:
 
     # Model name (provider-specific)
     # Anthropic: claude-sonnet-5-5, claude-opus-5-5
-    # OpenAI: gpt-5, gpt-6-luna, gpt-4-turbo
+    # OpenAI: gpt-6-luna, gpt-5-main, gpt-4-turbo
     # Gemini: gemini-2.5-flash, gemini-2.5-pro
     # Ollama: llama3, llama3.1, mistral
-    # Default: claude-sonnet-5-5 (anthropic), gpt-5 (openai),
-    #          gemini-2.5-flash (gemini), llama3 (ollama)
+    # Default: claude-sonnet-5-5, whatever the provider; set a model
+    # explicitly when using any provider other than anthropic
     model: "claude-sonnet-5-5"
 
     # API key configuration (see notes below for priority)

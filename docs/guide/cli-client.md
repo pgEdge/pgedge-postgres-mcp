@@ -282,9 +282,9 @@ export PGEDGE_OPENAI_API_KEY="your-api-key-here"
 
 Supported OpenAI models:
 
-- `gpt-5-main` - Latest GPT-5 fast model (recommended)
+- `gpt-6-luna` - GPT-6 Luna (default)
+- `gpt-5-main` - GPT-5 fast model
 - `gpt-5-thinking` - GPT-5 reasoning model
-- `gpt-6-luna` - GPT-6 Luna
 - `gpt-4-turbo` - GPT-4 Turbo
 - `gpt-3.5-turbo` - GPT-3.5 Turbo
 
@@ -639,8 +639,8 @@ see available options.
 **Examples:**
 
 ```
-You: /set model claude-3-opus-20240229
-System: LLM model set to: claude-3-opus-20240229 (provider: anthropic)
+You: /set model claude-opus-5-5
+System: LLM model set to: claude-opus-5-5 (provider: anthropic)
 
 You: /set model gpt-4-turbo
 System: LLM model set to: gpt-4-turbo (provider: openai)
@@ -671,21 +671,16 @@ System: Available LLM providers (3):
 /list models
 ```
 
-Query the current LLM provider for available models. For Anthropic, shows a
-curated list. For OpenAI and Ollama, queries the provider's API.
+Query the current LLM provider's API for available models.
 
 **Example:**
 
 ```
 You: /list models
-System: Available models from anthropic (7):
+System: Available models from anthropic (3):
+    claude-opus-5-5
   * claude-sonnet-5-5 (current)
-    claude-3-7-sonnet-20250219
-    claude-3-5-sonnet-20241022
-    claude-3-5-sonnet-20240620
-    claude-3-opus-20240229
-    claude-3-sonnet-20240229
-    claude-3-haiku-20240307
+    claude-haiku-5-5
 ```
 
 ### Database Management Commands
