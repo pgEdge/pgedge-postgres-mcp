@@ -9,6 +9,13 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- The `-remove-token` option no longer panics when the identifier is
+  longer than a stored token hash; it now matches no token. The
+  `-list-tokens` option no longer panics on a token file holding a hash
+  shorter than 12 characters; it shows such a hash in full.
+
 ## [1.2.0] - 2026-12-01
 
 ### Security
