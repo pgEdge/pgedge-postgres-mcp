@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -191,7 +192,7 @@ func (s *TokenStore) RemoveToken(identifier string) (bool, error) {
 
 	// Try hash prefix match
 	for id, token := range s.Tokens {
-		if len(identifier) >= 8 && token.Hash[:len(identifier)] == identifier {
+		if len(identifier) >= 8 && strings.HasPrefix(token.Hash, identifier) {
 			delete(s.Tokens, id)
 			return true, nil
 		}
@@ -240,9 +241,15 @@ func (s *TokenStore) ListTokens() []*TokenInfo {
 
 	for id, token := range s.Tokens {
 		expired := token.ExpiresAt != nil && token.ExpiresAt.Before(now)
+		// Show the first 12 chars; a hand-edited token file may hold a
+		// shorter hash, which must not panic the listing.
+		hashPrefix := token.Hash
+		if len(hashPrefix) > 12 {
+			hashPrefix = hashPrefix[:12]
+		}
 		result = append(result, &TokenInfo{
 			ID:         id,
-			HashPrefix: token.Hash[:12], // Show first 12 chars
+			HashPrefix: hashPrefix,
 			ExpiresAt:  token.ExpiresAt,
 			Annotation: token.Annotation,
 			CreatedAt:  token.CreatedAt,
