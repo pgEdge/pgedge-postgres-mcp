@@ -917,6 +917,111 @@ func TestValidateReadOnlyQuery(t *testing.T) {
 			query:       "SET SESSION AUTHORIZATION postgres",
 			errContains: "SESSION AUTHORIZATION",
 		},
+		// A quoted setting name is still the setting; SET "role" = 'w'
+		// switched current_user for later requests on PostgreSQL 18.
+		{
+			name:        "SET with a quoted role",
+			query:       `SET "role" = 'w'`,
+			errContains: "SET ROLE",
+		},
+		{
+			name:        "SET SESSION with a quoted role after a comment",
+			query:       `/* x */ SET SESSION "role" TO w`,
+			errContains: "SET ROLE",
+		},
+		{
+			name:        "SET LOCAL ROLE",
+			query:       "SET LOCAL ROLE w",
+			errContains: "SET ROLE",
+		},
+		{
+			name:        "session_authorization set by parameter name",
+			query:       "SET session_authorization = 'w'",
+			errContains: "SESSION AUTHORIZATION",
+		},
+		{
+			name:        "quoted session_authorization",
+			query:       `SET "session_authorization" TO 'w'`,
+			errContains: "SESSION AUTHORIZATION",
+		},
+		{
+			name:  "column named role",
+			query: `SELECT "role", role FROM t`,
+		},
+		{
+			name:  "quoted alias reading like SET ROLE",
+			query: `SELECT 1 AS "set role"`,
+		},
+		// standard_conforming_strings off and client encodings such as SJIS
+		// both let a later request hide code inside what the scanner reads
+		// as a literal (GHSA-x7f8-wj9r-jf84).
+		{
+			name:        "standard_conforming_strings off",
+			query:       "SET standard_conforming_strings = off",
+			errContains: "standard_conforming_strings",
+		},
+		{
+			name:        "quoted standard_conforming_strings",
+			query:       `SET "standard_conforming_strings" TO off`,
+			errContains: "standard_conforming_strings",
+		},
+		{
+			name:        "SET SESSION standard_conforming_strings",
+			query:       "SET SESSION standard_conforming_strings = off",
+			errContains: "standard_conforming_strings",
+		},
+		{
+			name:        "SET LOCAL standard_conforming_strings",
+			query:       "set local Standard_Conforming_Strings = off",
+			errContains: "standard_conforming_strings",
+		},
+		{
+			name:        "RESET standard_conforming_strings",
+			query:       "RESET standard_conforming_strings",
+			errContains: "standard_conforming_strings",
+		},
+		{
+			name:        "SET NAMES",
+			query:       "SET NAMES 'SJIS'",
+			errContains: "client_encoding",
+		},
+		{
+			name:        "SET client_encoding",
+			query:       "SET client_encoding = 'SJIS'",
+			errContains: "client_encoding",
+		},
+		{
+			name:        "quoted client_encoding",
+			query:       `SET "client_encoding" TO 'SJIS'`,
+			errContains: "client_encoding",
+		},
+		{
+			name:        "RESET client_encoding",
+			query:       "RESET client_encoding",
+			errContains: "client_encoding",
+		},
+		{
+			name:        "set_config of standard_conforming_strings",
+			query:       "SELECT set_config('standard_conforming_strings', 'off', false)",
+			errContains: "set_config",
+		},
+		{
+			name:        "set_config of client_encoding",
+			query:       `SELECT "set_config"('client_encoding', 'SJIS', false)`,
+			errContains: "set_config",
+		},
+		{
+			name:  "reading standard_conforming_strings and client_encoding",
+			query: "SELECT current_setting('standard_conforming_strings'), current_setting('client_encoding')",
+		},
+		{
+			name:  "SHOW client_encoding",
+			query: "SHOW client_encoding",
+		},
+		{
+			name:  "quoted alias reading like SET NAMES",
+			query: `SELECT 1 AS "set names"`,
+		},
 		{
 			name:        "ALTER ROLE persisting a changed default",
 			query:       "ALTER ROLE mcp_app SET default_transaction_read_only = off",
@@ -939,6 +1044,42 @@ func TestValidateReadOnlyQuery(t *testing.T) {
 			name:        "COPY TO PROGRAM",
 			query:       "COPY (SELECT 1) TO PROGRAM 'curl http://example.com'",
 			errContains: "COPY ... TO PROGRAM",
+		},
+		// COPY ... TO a file writes on the server; each form of string
+		// constant PostgreSQL accepts as the file name is covered.
+		{
+			name:        "COPY TO a file",
+			query:       "COPY (SELECT 1) TO '/tmp/x'",
+			errContains: "server file",
+		},
+		{
+			name:        "COPY TO a file with no space and options",
+			query:       "copy t to'/tmp/x' WITH (FORMAT csv)",
+			errContains: "server file",
+		},
+		{
+			name:        "COPY TO a file named by an escape string",
+			query:       "COPY t TO E'/tmp/x'",
+			errContains: "server file",
+		},
+		{
+			name:        "COPY TO a file named by a Unicode escape string",
+			query:       "COPY t TO /* c */ U&'/tmp/x'",
+			errContains: "server file",
+		},
+		{
+			name:        "COPY TO a file named by a dollar-quoted string",
+			query:       "COPY t TO $$/tmp/x$$",
+			errContains: "server file",
+		},
+		{
+			name:        "COPY TO a file named by a tagged dollar-quoted string",
+			query:       "COPY (SELECT 'TO') TO $f$/tmp/x$f$",
+			errContains: "server file",
+		},
+		{
+			name:  "COPY TO STDOUT",
+			query: "COPY (SELECT 'a' AS x) TO STDOUT WITH (FORMAT csv, DELIMITER ',')",
 		},
 		{
 			name:        "lo_export",
@@ -1068,11 +1209,33 @@ func TestValidateReadOnlyQuery(t *testing.T) {
 			errContains: "dblink",
 		},
 		{
-			// A qualified name starting with dblink cannot be told apart
-			// from attribute notation, so it is refused.
-			name:        "qualified column named like dblink is refused conservatively",
-			query:       `SELECT t."dblink_notes" FROM t`,
+			name:        "dblink_connect_u in attribute notation",
+			query:       "SELECT ('dbname=x').DBLINK_CONNECT_U",
 			errContains: "dblink",
+		},
+		{
+			name:        "dblink in attribute notation",
+			query:       `SELECT ('dbname=x')."dblink"`,
+			errContains: "dblink",
+		},
+		{
+			name:        "schema-qualified call to a dblink function with several arguments",
+			query:       "SELECT * FROM public.dblink_build_sql_insert('t', '1', 1, '{1}', '{1}')",
+			errContains: "dblink",
+		},
+		// After a dot only dblink's single-argument functions are refused,
+		// since attribute notation passes exactly one argument.
+		{
+			name:  "qualified column named like dblink",
+			query: `SELECT t."dblink_notes" FROM t`,
+		},
+		{
+			name:  "schema-qualified table named like dblink",
+			query: "SELECT * FROM public.dblink_audit",
+		},
+		{
+			name:  "qualified column named after a dblink function with two arguments",
+			query: "SELECT t.dblink_open FROM t",
 		},
 		{
 			// A set_config call inside a literal is only matched in bare,
@@ -1130,6 +1293,20 @@ func TestValidateReadOnlyQuery(t *testing.T) {
 			name:        "dblink_exec injected through the connectby table name",
 			query:       "SELECT * FROM connectby($q$(SELECT 'a'::text AS k, 'b'::text AS p FROM dblink_exec('dbname=x', 'INSERT INTO canary VALUES (1)') x) s$q$, 'k', 'p', 'b', 0) AS t(k text, p text, lvl int)",
 			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "dblink_exec injected through the xpath_table relation",
+			query:       "SELECT * FROM xpath_table('i', 'd', $q$(SELECT 1 AS i, '<a/>'::text AS d, dblink_exec('dbname=x', 'INSERT INTO canary VALUES (1)') AS x) s$q$, '/a', 'true') AS t(i int, a text)",
+			errContains: "xpath_table",
+		},
+		{
+			name:        "quoted, schema-qualified xpath_table",
+			query:       `SELECT * FROM public . "xpath_table"('i', 'd', 's', '/a', 'true') AS t(i int, a text)`,
+			errContains: "xpath_table",
+		},
+		{
+			name:  "xml2 xpath_string",
+			query: "SELECT xpath_string('<a>b</a>', '/a')",
 		},
 		{
 			// normal_rand is the one tablefunc function that runs no SQL.
