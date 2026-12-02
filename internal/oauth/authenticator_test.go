@@ -47,12 +47,10 @@ func TestUserStoreAuthenticatorBadPassword(t *testing.T) {
 	}
 }
 
-// TestUserStoreAuthenticatorEqualisesUnknownUser covers the timing
-// enumeration finding: an unknown or disabled username must still take
-// a bcrypt comparison, so its response time does not distinguish it
-// from a known one. There is no timing assertion here (that would be
-// flaky); the test pins the behaviour that both paths fail the same
-// way and that the dummy comparison is reachable.
+// TestUserStoreAuthenticatorEqualisesUnknownUser checks that an unknown
+// user, a wrong password and a disabled user all fail the same way. The
+// dummy bcrypt comparison that keeps their timing equal is made by the
+// user store itself and is checked in package auth.
 func TestUserStoreAuthenticatorEqualisesUnknownUser(t *testing.T) {
 	store := newUserStore(t)
 	a := &UserStoreAuthenticator{Users: store}
@@ -69,13 +67,6 @@ func TestUserStoreAuthenticatorEqualisesUnknownUser(t *testing.T) {
 	}
 	if _, err := a.Authenticate(context.Background(), "alice", "correct horse", ""); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("disabled user: %v", err)
-	}
-
-	if store.CanVerifyPassword("nobody") {
-		t.Error("CanVerifyPassword should be false for an unknown user")
-	}
-	if store.CanVerifyPassword("alice") {
-		t.Error("CanVerifyPassword should be false for a disabled user")
 	}
 }
 

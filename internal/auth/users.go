@@ -312,9 +312,7 @@ func (s *UserStore) IsActive(username string) bool {
 }
 
 // BcryptCost is the cost factor used for every password hash this
-// package generates. It is exported so that callers needing a
-// comparison of the same duration, such as the dummy comparison the
-// OAuth authenticator runs for an unknown user, can match it.
+// package generates.
 const BcryptCost = 12
 
 // hashCost is the cost HashPassword uses. It is BcryptCost except in this
@@ -322,15 +320,32 @@ const BcryptCost = 12
 // bcrypt by an order of magnitude, does not push them past the timeout.
 var hashCost = BcryptCost
 
-// CanVerifyPassword reports whether AuthenticateUser would reach the
-// bcrypt comparison for username, which it does only for a user that
-// exists and is enabled. A caller that has just been told the
-// credentials were wrong can use it to tell an actual password
-// mismatch, which cost a bcrypt comparison, from an unknown or disabled
-// user, which cost nothing and would otherwise answer measurably
-// faster.
-func (s *UserStore) CanVerifyPassword(username string) bool {
-	return s.IsActive(username)
+// dummyPasswordHash returns a bcrypt hash of an unguessable value,
+// generated once at the cost HashPassword uses. It is generated lazily
+// rather than at package initialisation, since a cost-12 hash takes a
+// noticeable fraction of a second.
+var dummyPasswordHash = sync.OnceValue(func() string {
+	h, err := bcrypt.GenerateFromPassword([]byte(rand.Text()), hashCost)
+	if err != nil {
+		return ""
+	}
+	return string(h)
+})
+
+// comparePassword is the single bcrypt comparison every login attempt
+// makes, against the user's hash or, for an unknown or disabled user,
+// the dummy one. It is a variable only so that tests can count the
+// comparisons and pause one whilst it runs.
+var comparePassword = VerifyPassword
+
+// equaliseFailedLogin spends the time a real password check would have
+// cost, for a username rejected without reaching bcrypt because it is
+// unknown or disabled, so the response time does not tell the caller
+// which case applied.
+func equaliseFailedLogin(password string) {
+	if h := dummyPasswordHash(); h != "" {
+		_ = comparePassword(password, h)
+	}
 }
 
 // HashPassword creates a bcrypt hash of the password at BcryptCost.
@@ -557,29 +572,52 @@ func (s *UserStore) VerifyCredentials(username, password string, maxFailedAttemp
 // verifyCredentials is VerifyCredentials, additionally returning the
 // fingerprint of the password hash that was verified, so a session issued
 // afterwards is bound to that hash even if the password changes meanwhile.
+//
+// Every failure costs exactly one bcrypt comparison: an unknown or
+// disabled user is compared against a dummy hash, so the response time
+// does not reveal which usernames exist. The comparison runs with s.mu
+// released, since bcrypt holding the store's only lock would let one
+// burst of login attempts stall every other login and token check.
 func (s *UserStore) verifyCredentials(username, password string, maxFailedAttempts int) (string, error) {
 	s.mu.Lock()
 
 	user, exists := s.Users[username]
 	if !exists {
 		s.mu.Unlock()
+		equaliseFailedLogin(password)
 		return "", fmt.Errorf("invalid username or password")
 	}
 
 	if !user.Enabled {
 		s.mu.Unlock()
+		equaliseFailedLogin(password)
 		return "", fmt.Errorf("user account is disabled")
 	}
 
-	// Verify password
-	if err := VerifyPassword(password, user.PasswordHash); err != nil {
-		// Increment failed attempts counter
-		user.FailedAttempts++
+	hash := user.PasswordHash
+	s.mu.Unlock()
 
-		// Lock account if threshold is reached (only if maxFailedAttempts > 0)
-		lockedOut := maxFailedAttempts > 0 && user.FailedAttempts >= maxFailedAttempts
-		if lockedOut {
-			user.Enabled = false
+	verifyErr := comparePassword(password, hash)
+
+	// The user may have been changed, disabled, locked out or removed,
+	// or the whole map replaced by a reload, whilst the lock was
+	// released, so the record is looked up afresh rather than trusted.
+	s.mu.Lock()
+	user, exists = s.Users[username]
+
+	if verifyErr != nil {
+		// Every failure is counted against whichever record now holds
+		// the name, even one that was disabled or given a new password
+		// meanwhile, so that concurrent attempts cannot slip past the
+		// lockout threshold. Only the attempt that crosses it disables
+		// the account and revokes its credentials.
+		lockedOut := false
+		if exists {
+			user.FailedAttempts++
+			if maxFailedAttempts > 0 && user.Enabled && user.FailedAttempts >= maxFailedAttempts {
+				user.Enabled = false
+				lockedOut = true
+			}
 		}
 		s.mu.Unlock()
 
@@ -592,13 +630,23 @@ func (s *UserStore) verifyCredentials(username, password string, maxFailedAttemp
 		return "", fmt.Errorf("invalid username or password")
 	}
 
+	// The password matched the hash read earlier, but it only grants a
+	// login if that is still the account's hash and the account is
+	// still enabled. Otherwise the user was removed, disabled (perhaps
+	// by a concurrent lockout) or given a new password in the meantime,
+	// and the login fails without touching the record.
+	if !exists || !user.Enabled || user.PasswordHash != hash {
+		s.mu.Unlock()
+		return "", fmt.Errorf("invalid username or password")
+	}
+
 	// Update last login time (this will be persisted)
 	now := time.Now()
 	user.LastLogin = &now
 
 	// Reset failed attempts counter on successful login
 	user.FailedAttempts = 0
-	fingerprint := passwordFingerprint(user.PasswordHash)
+	fingerprint := passwordFingerprint(hash)
 	s.mu.Unlock()
 
 	return fingerprint, nil
