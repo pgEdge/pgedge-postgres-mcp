@@ -298,11 +298,6 @@ export class MCPClient {
                 throw new Error('Invalid username or password. Please try again.');
             }
 
-            if (errorMsg.includes('account is disabled') ||
-                errorMsg.includes('account has been disabled')) {
-                throw new Error('Your account has been disabled. Please contact support.');
-            }
-
             if (errorMsg.includes('too many failed') ||
                 errorMsg.includes('rate limit')) {
                 throw new Error('Too many failed login attempts. Please wait a moment and try again.');

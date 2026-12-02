@@ -346,26 +346,12 @@ username or password.
 }
 ```
 
-### authentication failed: user account is disabled
-
-If you attempt to authenticate with a disabled user account, the server
-returns an error. In the following example, the JSON-RPC response
-indicates that the user account is disabled.
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "error": {
-    "code": -32603,
-    "message": "Tool execution error",
-    "data": "authentication failed: user account is disabled"
-  }
-}
-```
-
-If you encounter this error, you should re-authenticate with an active
-account to obtain a new session token.
+The server returns the same error for an unknown username and for a
+disabled account. A disabled account includes one locked after too many
+failed login attempts; the response does not reveal which case applies.
+If the credentials are correct, ask an administrator to check whether
+the account is disabled. An administrator can re-enable the account
+with the `-enable-user` command.
 
 ### Server Won't Start with Authentication Enabled
 
