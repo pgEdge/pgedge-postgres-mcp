@@ -776,8 +776,6 @@ func TestAfterReleaseRestoresSessionState(t *testing.T) {
 			probe:    "SELECT current_setting('default_transaction_read_only')",
 			want:     "on",
 			poisoned: "off",
-			// PostgreSQL 19 refuses to turn it off (SQLSTATE 0A000).
-			removedIn: 19,
 		},
 		{
 			name:     "standard_conforming_strings",
@@ -785,6 +783,8 @@ func TestAfterReleaseRestoresSessionState(t *testing.T) {
 			probe:    "SELECT current_setting('standard_conforming_strings')",
 			want:     "on",
 			poisoned: "off",
+			// PostgreSQL 19 refuses to turn it off (SQLSTATE 0A000).
+			removedIn: 19,
 		},
 		{
 			name:     "client_encoding",
