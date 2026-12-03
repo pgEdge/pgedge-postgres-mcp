@@ -11,7 +11,6 @@
 package tools
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"net/url"
@@ -1129,30 +1128,32 @@ func TestQueryDatabase_IgnoresInlineConnectionString(t *testing.T) {
 		t.Skip("TEST_PGEDGE_POSTGRES_CONNECTION_STRING not set, skipping live database test")
 	}
 
-	marker := fmt.Sprintf("ghsa_cjg3_%d_%d", os.Getpid(), time.Now().UnixNano())
 	u, err := url.Parse(connStr)
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
 		t.Fatalf("TEST_PGEDGE_POSTGRES_CONNECTION_STRING must be a postgres:// URL")
 	}
-	q := u.Query()
-	q.Set("application_name", marker)
-	u.RawQuery = q.Encode()
-	inline := u.String()
-	inlineResult := strings.ToUpper(marker)
+	// Both connections get their own unique, nonempty application_name,
+	// so neither result can be empty or appear anywhere else in the
+	// response by chance.
+	runID := fmt.Sprintf("%d_%d", os.Getpid(), time.Now().UnixNano())
+	withAppName := func(name string) string {
+		v := *u
+		q := v.Query()
+		q.Set("application_name", name)
+		v.RawQuery = q.Encode()
+		return v.String()
+	}
+	defaultMarker := "ghsa_cjg3_default_" + runID
+	inlineMarker := "ghsa_cjg3_inline_" + runID
+	defaultConnStr := withAppName(defaultMarker)
+	inline := withAppName(inlineMarker)
+	defaultResult := strings.ToUpper(defaultMarker)
+	inlineResult := strings.ToUpper(inlineMarker)
 
-	dbClient := database.NewClientWithConnectionString(connStr, nil)
+	dbClient := database.NewClientWithConnectionString(defaultConnStr, nil)
 	t.Cleanup(dbClient.Close)
-	if err := dbClient.ConnectTo(connStr); err != nil {
+	if err := dbClient.ConnectTo(defaultConnStr); err != nil {
 		t.Fatalf("failed to connect to the test database: %v", err)
-	}
-
-	var defaultResult string
-	if err := dbClient.GetPoolFor(connStr).QueryRow(context.Background(),
-		"SELECT upper(current_setting('application_name'))").Scan(&defaultResult); err != nil {
-		t.Fatalf("failed to read the default connection's application_name: %v", err)
-	}
-	if defaultResult == inlineResult {
-		t.Fatalf("default and inline connections share an application_name")
 	}
 
 	// Each query below was routed to the inline target by the removed
