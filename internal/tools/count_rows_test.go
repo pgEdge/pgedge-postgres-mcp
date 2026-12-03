@@ -80,6 +80,20 @@ func TestValidateCountRowsWhereClause_AllowsSimplePredicates(t *testing.T) {
 		"tags[1] = 'x' AND price * (1 + .5) > 10",
 		// Vertical tab and carriage return are whitespace, as in scan.l.
 		"status\v=\v'a' --\r AND id > 0",
+		// A precision on a TIMESTAMP, TIME or INTERVAL literal, AT TIME
+		// ZONE with a parenthesised zone, and OVERLAPS between two rows
+		// are keyword syntax, not calls (issue #319).
+		"created_at > TIMESTAMP(0) '2026-01-01 00:00:00'",
+		"created_at > timestamp (0) WITH TIME ZONE '2026-01-01 00:00:00+00'",
+		"start_time > TIME(3) '12:00:00'",
+		"duration < INTERVAL(0) '90 seconds'",
+		"created_at AT TIME ZONE ('UTC') > '2026-01-01'",
+		"created_at at/**/time zone (lower('UTC')) > '2026-01-01'",
+		"(start_at, end_at) OVERLAPS ('2026-01-01'::date, '2026-02-01'::date)",
+		"(start_at, end_at) overlaps ROW('2026-01-01'::date, '2026-02-01'::date)",
+		// Columns named time and zone, which PostgreSQL allows unquoted,
+		// are still operands before LIKE.
+		"time LIKE ('12%') AND zone ILIKE ('utc')",
 	}
 
 	for _, where := range cases {
@@ -198,6 +212,25 @@ func TestValidateCountRowsWhereClause_RejectsFunctionCalls(t *testing.T) {
 		// A vertical tab is whitespace between a name and its parenthesis.
 		"table_to_xml\v('customers', true, false, '') IS NOT NULL",
 		"query_to_xml\v('select 1', true, false, '') IS NOT NULL",
+		// Keyword syntax that does not call a function only in one
+		// position (issue #319). ZONE and OVERLAPS can name a function,
+		// so zone() and overlaps() elsewhere are calls; and timezone()
+		// is the function behind AT TIME ZONE, which is not allowed.
+		"created_at AT TIME ZONE zone('UTC') > '2026-01-01'",
+		"created_at > TIME zone('UTC')",
+		"zone('UTC') IS NOT NULL",
+		"overlaps(start_at, end_at, '2026-01-01'::date, '2026-02-01'::date)",
+		"NOT overlaps(start_at, end_at, start_at, end_at)",
+		"timezone('UTC', created_at) > '2026-01-01'",
+		// TIMESTAMP, TIME and INTERVAL are only keywords unqualified and
+		// unquoted; the quoted or qualified names are calls.
+		`"timestamp"(created_at) > '2026-01-01'`,
+		"pg_catalog.timestamp(created_at) > '2026-01-01'",
+		"pg_catalog.time(created_at) > '12:00'",
+		// A call inside the keyword's parentheses is still checked.
+		"created_at > TIMESTAMP(length(table_to_xml('c', true, false, '')::text)) '2026-01-01'",
+		"created_at AT TIME ZONE (table_to_xml('c', true, false, '')::text) > '2026-01-01'",
+		"(start_at, end_at) OVERLAPS (table_to_xml('c', true, false, '')::text::date, end_at)",
 	}
 
 	for _, where := range cases {

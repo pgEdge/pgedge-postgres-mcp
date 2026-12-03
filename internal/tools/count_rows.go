@@ -403,6 +403,42 @@ func isWherePatternOperator(toks []whereToken, i int) bool {
 	}
 }
 
+// isWhereKeywordSyntax reports whether the unqualified word at toks[i],
+// followed by an opening parenthesis, is one of the keywords that are only
+// followed by a parenthesis as part of PostgreSQL's own syntax rather than
+// a function call (issue #319). These are not in parenKeywords, because
+// each is either a keyword only in one position or a word that can also be
+// an unquoted column name, which would confuse isWherePatternOperator:
+//
+//   - TIMESTAMP, TIME and INTERVAL are column-name keywords, which gram.y
+//     never accepts as an unqualified function name, so "TIMESTAMP(0)
+//     '...'" is a literal with a precision; "timestamp(x)" on its own is
+//     a syntax error, and the function is reachable only quoted or
+//     schema-qualified, which the caller already refuses.
+//   - ZONE is an unreserved keyword and so can name a function: "x AT
+//     TIME ZONE zone('UTC')" calls zone(). Only straight after AT TIME
+//     does the parenthesis belong to the keyword.
+//   - OVERLAPS is a type/function-name keyword, so "overlaps(a, b, c, d)"
+//     calls the function. The operator always follows the closing
+//     parenthesis of a row, and there a call is a syntax error.
+//
+// The contents of the parenthesis are still scanned by the caller.
+func isWhereKeywordSyntax(toks []whereToken, i int) bool {
+	isWord := func(j int, word string) bool {
+		return j >= 0 && toks[j].word && strings.EqualFold(toks[j].text, word)
+	}
+	switch strings.ToLower(toks[i].text) {
+	case "timestamp", "time", "interval":
+		return true
+	case "zone":
+		return isWord(i-1, "time") && isWord(i-2, "at")
+	case "overlaps":
+		return i >= 1 && toks[i-1].text == ")"
+	default:
+		return false
+	}
+}
+
 // isWhereWordStart reports whether c can begin an unquoted identifier or a
 // number. Non-ASCII bytes are treated as identifier characters, as
 // PostgreSQL does, so that a non-ASCII function name is still seen as one.
@@ -423,9 +459,11 @@ func isWhereWordByte(c byte) bool {
 // Every opening parenthesis is examined. One that follows a word or a quoted
 // identifier is a call, with three exceptions: the word is one of
 // parenKeywords, which introduce a parenthesised expression rather than
-// call anything; the parenthesis holds a type modifier, as in
-// "::varchar(10)" or "CAST(x AS numeric(10, 2))", recognised by the name
-// following "::" or AS; or the word is an allowed function written without
+// call anything, or a keyword that isWhereKeywordSyntax or
+// isWherePatternOperator shows is not a call where it stands, such as
+// "TIMESTAMP(0)" or "AT TIME ZONE ("; the parenthesis holds a type
+// modifier, as in "::varchar(10)" or "CAST(x AS numeric(10, 2))",
+// recognised by the name following "::" or AS; or the word is an allowed function written without
 // a schema. A quoted name is never accepted outside a type, because
 // "\"table_to_xml\"(...)" is as much a call as the unquoted form, and a
 // qualified name never is either, so "pg_catalog.lower(...)" and
@@ -485,7 +523,8 @@ func validateWhereFunctionCalls(residue string) error {
 		name := strings.ToLower(prev.text)
 		if prev.word && !qualified &&
 			(parenKeywords[name] || whereAllowedFunctions[name] ||
-				isWherePatternOperator(toks, i-1)) {
+				isWherePatternOperator(toks, i-1) ||
+				isWhereKeywordSyntax(toks, i-1)) {
 			continue
 		}
 
