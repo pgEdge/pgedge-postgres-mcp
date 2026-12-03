@@ -83,8 +83,8 @@ github.com/muesli/termenv v0.16.0 h1:S5AlUN9dENB57rsbnkPyfdGuWIlkmzJjbFf0Tf5FWUc
 github.com/muesli/termenv v0.16.0/go.mod h1:ZRfOIKPFDYQoDFF4Olj7/QJbW60Ol/kL1pU3VfY/Cnk=
 github.com/ncruces/go-strftime v1.2.0 h1:YoXY6lZj7fKOGvyMS1pMFKFURdu6wXvnx5LYjyqTScQ=
 github.com/ncruces/go-strftime v1.2.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2KmZ9Fj7xeG/g=
-github.com/pgEdge/pgedge-go-llm-lib v1.0.0 h1:ouDvKFy2U+gjDMIvl0I5bsffD0OmTb2k1fJHAK9FUpE=
-github.com/pgEdge/pgedge-go-llm-lib v1.0.0/go.mod h1:j0ezF1uuqgLLh19UsFROwOWyk8+toJefhc8lq3uyYBA=
+github.com/pgEdge/pgedge-go-llm-lib v1.0.1 h1:9TyvF6my3VtfUkY/wonNWOvvOW437fXUAEQw/m76STA=
+github.com/pgEdge/pgedge-go-llm-lib v1.0.1/go.mod h1:j0ezF1uuqgLLh19UsFROwOWyk8+toJefhc8lq3uyYBA=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
