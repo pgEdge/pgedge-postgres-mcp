@@ -9,63 +9,37 @@ and this project adheres to
 
 ## [Unreleased]
 
-### Changed
-
-- The Docker Compose examples, the Codespaces and `claude-try-it` demos
-  and the Helm chart now connect the MCP Server as a non-superuser `app`
-  role that can read the data but owns nothing, in place of the
-  `postgres` superuser. An existing production Compose volume needs a
-  one-off step to create the role; see the upgrade note in
-  `README-DOCKER.md`. The `claude-try-it` installers now publish the demo
-  database on `127.0.0.1` only.
-- All built-in tools now advertise MCP tool annotations; previously
-  only `query_database` and custom tools did. Every tool now declares
-  `readOnlyHint` and `openWorldHint`. The hint is true for the tools
-  that call an external embedding provider (`generate_embedding`,
-  `similarity_search` and `search_knowledgebase`), and for
-  `query_database` and custom tools, since arbitrary SQL can reach
-  other servers through extensions such as `dblink`.
-  `select_database_connection` is marked as neither read-only nor
-  destructive, since it changes the database that later calls use.
-
-### Fixed
-
-- The `count_rows` tool's `where` parameter accepts a precision on a
-  `TIMESTAMP`, `TIME` or `INTERVAL` literal, such as
-  `TIMESTAMP(0) '2026-01-01'`, a parenthesised zone after
-  `AT TIME ZONE`, and `OVERLAPS` between two parenthesised ranges;
-  1.2.0 rejected each of these as a function call
-  ([#319](https://github.com/pgEdge/pgedge-postgres-mcp/issues/319)).
-- The `-remove-token` option no longer panics when the identifier is
-  longer than a stored token hash; such an identifier cannot match
-  that hash, although it still removes a token whose ID it equals. The
-  `-list-tokens` option no longer panics on a token file holding a hash
-  shorter than 12 characters; it shows such a hash in full.
-- The default Anthropic model is now `claude-sonnet-5-5`, replacing
-  `claude-sonnet-4-5`, which Anthropic retired on November 30, 2026, so
-  installations using the default could no longer reach the model. The
-  examples and docs that still named `claude-sonnet-4-20250514`,
-  retired on June 15, 2026, now use `claude-sonnet-5-5` too.
-- The default OpenAI model for the CLI chat client is now
-  `gpt-6-luna`, replacing `gpt-4o`, which OpenAI shuts down on
-  January 14, 2027.
-- Updated `pgedge-go-llm-lib` to v1.0.1, so that chat requests with
-  tools work on OpenAI models such as `gpt-6-luna`, which accept
-  function tools on Chat Completions only with reasoning turned off;
-  the server and CLI now send those requests to the Responses API.
-- The example Compose healthchecks for the MCP Server and web client now
-  work with both the current Alpine-based images and the older UBI ones,
-  so the web client no longer waits forever for a server that never
-  reports healthy.
-- `examples/docker-compose.production.yml` now runs: it names the
-  published images, uses the service name the web client proxies to,
-  publishes the web client's port, mounts the configuration where the
-  server reads it, and passes the connection settings through the
-  `PGEDGE_DB_*` variables the server reads.
-
-## [1.2.0] - 2026-12-01
+## [1.2.0] - 2026-12-03
 
 ### Security
+
+- `query_database` on a connection with `allow_writes: false` no longer
+  runs functions the read-only guard refuses, such as `dblink()` and
+  `lo_export()`, when the name is written as a quoted or
+  Unicode-escaped identifier, in attribute notation, or inside a string
+  passed to a function that runs SQL, such as `query_to_xml()` or
+  `crosstab()`; it also refuses `COPY ... TO` a server-side file
+  (GHSA-x7f8-wj9r-jf84, high severity). These checks are a guardrail
+  rather than a security boundary: for read-only access, connect as a
+  role that has only `SELECT` privileges, as the security guide now
+  describes.
+- `query_database` now applies its row limit to a query that ends in a
+  `--` comment; previously the comment swallowed the appended `LIMIT`,
+  so the server read the whole result set into memory
+  (GHSA-g9qg-3xh4-q98g, medium severity).
+- `authenticate_user` no longer reveals that a username belongs to a
+  disabled account; it answers as it does for any failed login
+  (GHSA-qq32-8h9p-6w3m, medium severity).
+- A successful login no longer clears the failed login attempts recorded
+  against the caller's address, so a user with a valid account cannot
+  interleave their own logins to guess other accounts' passwords
+  without hitting the per-address rate limit (GHSA-pc3g-fh25-w8wr,
+  medium severity).
+- A failed `authenticate_user` call now takes as long for an unknown or
+  disabled username as for a wrong password, so response times no
+  longer reveal which usernames exist; logins also no longer queue
+  behind one another whilst a password is checked
+  (GHSA-8267-ggc8-g4hj, low severity).
 
 - `query_database` no longer accepts a connection string inside the
   query, such as `... at postgres://host/db` or `set default database
@@ -107,9 +81,54 @@ and this project adheres to
 
 - Updated the Go dependencies, including `golang.org/x/crypto` v0.59.0
   and `modernc.org/sqlite` v1.64.0, and the web client's dependencies,
-  most visibly Material UI 9.6.0 and Vite 8.4.0. Release binaries and
+  most visibly Material UI 9.6.0 and Vite 8.4.1. Release binaries and
   Docker images are now built with Go 1.27.4; building from source
   still needs only Go 1.26.11.
+- The Docker Compose examples, the Codespaces and `claude-try-it` demos
+  and the Helm chart now connect the MCP Server as a non-superuser `app`
+  role that can read the data but owns nothing, in place of the
+  `postgres` superuser. An existing production Compose volume needs a
+  one-off step to create the role; see the upgrade note in
+  `README-DOCKER.md`. The `claude-try-it` installers now publish the demo
+  database on `127.0.0.1` only.
+- All built-in tools now advertise MCP tool annotations; previously
+  only `query_database` and custom tools did. Every tool now declares
+  `readOnlyHint` and `openWorldHint`. The hint is true for the tools
+  that call an external embedding provider (`generate_embedding`,
+  `similarity_search` and `search_knowledgebase`), and for
+  `query_database` and custom tools, since arbitrary SQL can reach
+  other servers through extensions such as `dblink`.
+  `select_database_connection` is marked as neither read-only nor
+  destructive, since it changes the database that later calls use.
+
+### Fixed
+
+- The `-remove-token` option no longer panics when the identifier is
+  longer than a stored token hash; such an identifier cannot match
+  that hash, although it still removes a token whose ID it equals. The
+  `-list-tokens` option no longer panics on a token file holding a hash
+  shorter than 12 characters; it shows such a hash in full.
+- The default Anthropic model is now `claude-sonnet-5-5`, replacing
+  `claude-sonnet-4-5`, which Anthropic retired on November 30, 2026, so
+  installations using the default could no longer reach the model. The
+  examples and docs that still named `claude-sonnet-4-20250514`,
+  retired on June 15, 2026, now use `claude-sonnet-5-5` too.
+- The default OpenAI model for the CLI chat client is now
+  `gpt-6-luna`, replacing `gpt-4o`, which OpenAI shuts down on
+  January 14, 2027.
+- Updated `pgedge-go-llm-lib` to v1.0.1, so that chat requests with
+  tools work on OpenAI models such as `gpt-6-luna`, which accept
+  function tools on Chat Completions only with reasoning turned off;
+  the server and CLI now send those requests to the Responses API.
+- The example Compose healthchecks for the MCP Server and web client now
+  work with both the current Alpine-based images and the older UBI ones,
+  so the web client no longer waits forever for a server that never
+  reports healthy.
+- `examples/docker-compose.production.yml` now runs: it names the
+  published images, uses the service name the web client proxies to,
+  publishes the web client's port, mounts the configuration where the
+  server reads it, and passes the connection settings through the
+  `PGEDGE_DB_*` variables the server reads.
 
 ## [1.2.0-beta1] - 2026-11-11
 
