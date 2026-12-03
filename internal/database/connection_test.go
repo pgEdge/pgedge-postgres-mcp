@@ -12,7 +12,9 @@ package database
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -684,20 +686,20 @@ func TestVectorColumnInfo(t *testing.T) {
 	}
 }
 
-// TestAfterReleaseRestoresReadOnlyDefault verifies the AfterRelease hook in
+// TestAfterReleaseRestoresSessionState verifies the AfterRelease hook in
 // isolation from every other read-only layer: it poisons a connection's
-// session default directly, through the raw pgx connection rather than
+// session state directly, through the raw pgx connection rather than
 // through any tool, so neither the statement guard (readonly_guard.go, which
-// now rejects RESET ALL and SET SESSION CHARACTERISTICS before either reaches
-// the database) nor a tool's own per-transaction pgx.ReadOnly access mode
-// (set on every BeginTx regardless of the session default) can mask a broken
-// reassertion. A test that poisons the session by calling a tool, as
-// test/integration_test.go's smuggling subtests do, cannot tell this hook
-// apart from those other two layers: both already prevent the poisoning
-// statement from ever running, so the probe passes whether or not this hook
-// still works. It is gated on TEST_PGEDGE_POSTGRES_CONNECTION_STRING,
-// matching the convention used elsewhere in this file.
-func TestAfterReleaseRestoresReadOnlyDefault(t *testing.T) {
+// rejects each of these statements before it reaches the database) nor a
+// tool's own per-transaction pgx.ReadOnly access mode (set on every BeginTx
+// regardless of the session default) can mask a broken reassertion. A test
+// that poisons the session by calling a tool, as test/integration_test.go's
+// smuggling subtests do, cannot tell this hook apart from those other two
+// layers: both already prevent the poisoning statement from ever running,
+// so the probe passes whether or not this hook still works. It is gated on
+// TEST_PGEDGE_POSTGRES_CONNECTION_STRING, matching the convention used
+// elsewhere in this file.
+func TestAfterReleaseRestoresSessionState(t *testing.T) {
 	connStr := os.Getenv("TEST_PGEDGE_POSTGRES_CONNECTION_STRING")
 	if connStr == "" {
 		t.Skip("TEST_PGEDGE_POSTGRES_CONNECTION_STRING not set")
@@ -722,58 +724,148 @@ func TestAfterReleaseRestoresReadOnlyDefault(t *testing.T) {
 		t.Fatal("GetPoolFor returned nil after a successful ConnectTo")
 	}
 
-	acquired, err := pool.Acquire(ctx)
+	// A role the login role is a member of, so that SET ROLE to it
+	// succeeds. The name is generated so that concurrent runs of this
+	// suite cannot collide, and the role is dropped only by this test.
+	var loginRole, isSuper string
+	if err := pool.QueryRow(ctx,
+		"SELECT session_user, current_setting('is_superuser')").Scan(&loginRole, &isSuper); err != nil {
+		t.Fatalf("failed to read the login role: %v", err)
+	}
+	suffix := make([]byte, 8)
+	if _, err := rand.Read(suffix); err != nil {
+		t.Fatalf("failed to generate a role name: %v", err)
+	}
+	otherRole := "mcp_test_role_" + hex.EncodeToString(suffix)
+	admin, err := pgx.Connect(ctx, connStr)
 	if err != nil {
-		t.Fatalf("failed to acquire connection: %v", err)
+		t.Fatalf("failed to open an administrative connection: %v", err)
+	}
+	defer func() { _ = admin.Close(context.Background()) }()
+	if _, err := admin.Exec(ctx, "CREATE ROLE "+otherRole+" NOLOGIN"); err != nil {
+		t.Fatalf("failed to create role %s: %v", otherRole, err)
+	}
+	defer func() {
+		_, _ = admin.Exec(context.Background(), "DROP ROLE "+otherRole) //nolint:errcheck // best-effort cleanup
+	}()
+	if _, err := admin.Exec(ctx, "GRANT "+otherRole+" TO "+pgx.Identifier{loginRole}.Sanitize()); err != nil {
+		t.Fatalf("failed to grant role %s: %v", otherRole, err)
 	}
 
-	// AfterConnect should have already set this to "on"; confirm the
-	// baseline before poisoning it, so a failure below is legible as a
-	// regression rather than the setting having never been "on" at all.
-	var before string
-	if err := acquired.QueryRow(ctx,
-		"SELECT current_setting('default_transaction_read_only')").Scan(&before); err != nil {
-		t.Fatalf("failed to read baseline setting: %v", err)
-	}
-	if before != "on" {
-		t.Fatalf("default_transaction_read_only = %q immediately after connect, want \"on\"; "+
-			"AfterConnect did not apply", before)
+	tests := []struct {
+		name string
+		// poison changes the session state the hook must restore.
+		poison string
+		// probe reads that state back as a single text value.
+		probe string
+		// want is the value probe must return after release; poisoned is
+		// the value it must return before, to show the poisoning worked.
+		want, poisoned string
+		// superuserOnly marks a poisoning only a superuser can perform.
+		superuserOnly bool
+	}{
+		{
+			// RESET ALL is what clears the session default.
+			name:     "default_transaction_read_only",
+			poison:   "RESET ALL",
+			probe:    "SELECT current_setting('default_transaction_read_only')",
+			want:     "on",
+			poisoned: "off",
+		},
+		{
+			name:     "standard_conforming_strings",
+			poison:   `SET "standard_conforming_strings" = off`,
+			probe:    "SELECT current_setting('standard_conforming_strings')",
+			want:     "on",
+			poisoned: "off",
+		},
+		{
+			name:     "client_encoding",
+			poison:   "SET NAMES 'SJIS'",
+			probe:    "SELECT current_setting('client_encoding')",
+			want:     "UTF8",
+			poisoned: "SJIS",
+		},
+		{
+			name:     "role",
+			poison:   `SET "role" = '` + otherRole + `'`,
+			probe:    "SELECT current_user::text",
+			want:     loginRole,
+			poisoned: otherRole,
+		},
+		{
+			name:          "session_authorization",
+			poison:        "SET session_authorization = '" + otherRole + "'",
+			probe:         "SELECT session_user::text",
+			want:          loginRole,
+			poisoned:      otherRole,
+			superuserOnly: true,
+		},
 	}
 
-	// Poison the session directly on the raw connection. This is the same
-	// statement RESET ALL issues; going around every tool and the guard is
-	// the point, since both already block RESET ALL from a caller.
-	if _, err := acquired.Exec(ctx, "RESET ALL"); err != nil {
-		t.Fatalf("failed to poison session: %v", err)
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.superuserOnly && isSuper != "on" {
+				t.Skipf("only a superuser can set %s", tt.name)
+			}
 
-	var poisoned string
-	if err := acquired.QueryRow(ctx,
-		"SELECT current_setting('default_transaction_read_only')").Scan(&poisoned); err != nil {
-		t.Fatalf("failed to read poisoned setting: %v", err)
-	}
-	if poisoned != "off" {
-		t.Fatalf("default_transaction_read_only = %q after RESET ALL, want \"off\"; "+
-			"the poisoning step itself did not work, so this test cannot prove anything", poisoned)
-	}
+			acquired, err := pool.Acquire(ctx)
+			if err != nil {
+				t.Fatalf("failed to acquire connection: %v", err)
+			}
 
-	// Releasing back to the pool is what should trigger AfterRelease.
-	acquired.Release()
+			// AfterConnect or the previous release should already have
+			// applied the wanted value; confirm the baseline before
+			// poisoning it, so a failure below is legible as a regression
+			// in AfterRelease rather than in AfterConnect.
+			var before string
+			if err := acquired.QueryRow(ctx, tt.probe).Scan(&before); err != nil {
+				acquired.Release()
+				t.Fatalf("failed to read the baseline: %v", err)
+			}
+			if before != tt.want {
+				acquired.Release()
+				t.Fatalf("%s = %q before poisoning, want %q; AfterConnect did not apply",
+					tt.name, before, tt.want)
+			}
 
-	reacquired, err := pool.Acquire(ctx)
-	if err != nil {
-		t.Fatalf("failed to reacquire connection: %v", err)
-	}
-	defer reacquired.Release()
+			// Poison the session directly on the raw connection; going
+			// around every tool and the guard is the point.
+			if _, err := acquired.Exec(ctx, tt.poison); err != nil {
+				acquired.Release()
+				t.Fatalf("failed to poison session: %v", err)
+			}
+			var poisoned string
+			if err := acquired.QueryRow(ctx, tt.probe).Scan(&poisoned); err != nil {
+				acquired.Release()
+				t.Fatalf("failed to read the poisoned state: %v", err)
+			}
+			if poisoned != tt.poisoned {
+				acquired.Release()
+				t.Fatalf("%s = %q after %q, want %q; the poisoning step itself "+
+					"did not work, so this test cannot prove anything",
+					tt.name, poisoned, tt.poison, tt.poisoned)
+			}
 
-	var after string
-	if err := reacquired.QueryRow(ctx,
-		"SELECT current_setting('default_transaction_read_only')").Scan(&after); err != nil {
-		t.Fatalf("failed to read setting after reacquire: %v", err)
-	}
-	if after != "on" {
-		t.Errorf("default_transaction_read_only = %q after release and reacquire, want \"on\"; "+
-			"AfterRelease did not restore the session default", after)
+			// Releasing back to the pool is what should trigger
+			// AfterRelease.
+			acquired.Release()
+
+			reacquired, err := pool.Acquire(ctx)
+			if err != nil {
+				t.Fatalf("failed to reacquire connection: %v", err)
+			}
+			defer reacquired.Release()
+
+			var after string
+			if err := reacquired.QueryRow(ctx, tt.probe).Scan(&after); err != nil {
+				t.Fatalf("failed to read the state after reacquire: %v", err)
+			}
+			if after != tt.want {
+				t.Errorf("%s = %q after release and reacquire, want %q; "+
+					"AfterRelease did not restore it", tt.name, after, tt.want)
+			}
+		})
 	}
 }
 

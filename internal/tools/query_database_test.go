@@ -917,6 +917,111 @@ func TestValidateReadOnlyQuery(t *testing.T) {
 			query:       "SET SESSION AUTHORIZATION postgres",
 			errContains: "SESSION AUTHORIZATION",
 		},
+		// A quoted setting name is still the setting; SET "role" = 'w'
+		// switched current_user for later requests on PostgreSQL 18.
+		{
+			name:        "SET with a quoted role",
+			query:       `SET "role" = 'w'`,
+			errContains: "SET ROLE",
+		},
+		{
+			name:        "SET SESSION with a quoted role after a comment",
+			query:       `/* x */ SET SESSION "role" TO w`,
+			errContains: "SET ROLE",
+		},
+		{
+			name:        "SET LOCAL ROLE",
+			query:       "SET LOCAL ROLE w",
+			errContains: "SET ROLE",
+		},
+		{
+			name:        "session_authorization set by parameter name",
+			query:       "SET session_authorization = 'w'",
+			errContains: "SESSION AUTHORIZATION",
+		},
+		{
+			name:        "quoted session_authorization",
+			query:       `SET "session_authorization" TO 'w'`,
+			errContains: "SESSION AUTHORIZATION",
+		},
+		{
+			name:  "column named role",
+			query: `SELECT "role", role FROM t`,
+		},
+		{
+			name:  "quoted alias reading like SET ROLE",
+			query: `SELECT 1 AS "set role"`,
+		},
+		// standard_conforming_strings off and client encodings such as SJIS
+		// both let a later request hide code inside what the scanner reads
+		// as a literal (GHSA-x7f8-wj9r-jf84).
+		{
+			name:        "standard_conforming_strings off",
+			query:       "SET standard_conforming_strings = off",
+			errContains: "standard_conforming_strings",
+		},
+		{
+			name:        "quoted standard_conforming_strings",
+			query:       `SET "standard_conforming_strings" TO off`,
+			errContains: "standard_conforming_strings",
+		},
+		{
+			name:        "SET SESSION standard_conforming_strings",
+			query:       "SET SESSION standard_conforming_strings = off",
+			errContains: "standard_conforming_strings",
+		},
+		{
+			name:        "SET LOCAL standard_conforming_strings",
+			query:       "set local Standard_Conforming_Strings = off",
+			errContains: "standard_conforming_strings",
+		},
+		{
+			name:        "RESET standard_conforming_strings",
+			query:       "RESET standard_conforming_strings",
+			errContains: "standard_conforming_strings",
+		},
+		{
+			name:        "SET NAMES",
+			query:       "SET NAMES 'SJIS'",
+			errContains: "client_encoding",
+		},
+		{
+			name:        "SET client_encoding",
+			query:       "SET client_encoding = 'SJIS'",
+			errContains: "client_encoding",
+		},
+		{
+			name:        "quoted client_encoding",
+			query:       `SET "client_encoding" TO 'SJIS'`,
+			errContains: "client_encoding",
+		},
+		{
+			name:        "RESET client_encoding",
+			query:       "RESET client_encoding",
+			errContains: "client_encoding",
+		},
+		{
+			name:        "set_config of standard_conforming_strings",
+			query:       "SELECT set_config('standard_conforming_strings', 'off', false)",
+			errContains: "set_config",
+		},
+		{
+			name:        "set_config of client_encoding",
+			query:       `SELECT "set_config"('client_encoding', 'SJIS', false)`,
+			errContains: "set_config",
+		},
+		{
+			name:  "reading standard_conforming_strings and client_encoding",
+			query: "SELECT current_setting('standard_conforming_strings'), current_setting('client_encoding')",
+		},
+		{
+			name:  "SHOW client_encoding",
+			query: "SHOW client_encoding",
+		},
+		{
+			name:  "quoted alias reading like SET NAMES",
+			query: `SELECT 1 AS "set names"`,
+		},
 		{
 			name:        "ALTER ROLE persisting a changed default",
 			query:       "ALTER ROLE mcp_app SET default_transaction_read_only = off",
@@ -939,6 +1044,42 @@ func TestValidateReadOnlyQuery(t *testing.T) {
 			name:        "COPY TO PROGRAM",
 			query:       "COPY (SELECT 1) TO PROGRAM 'curl http://example.com'",
 			errContains: "COPY ... TO PROGRAM",
+		},
+		// COPY ... TO a file writes on the server; each form of string
+		// constant PostgreSQL accepts as the file name is covered.
+		{
+			name:        "COPY TO a file",
+			query:       "COPY (SELECT 1) TO '/tmp/x'",
+			errContains: "server file",
+		},
+		{
+			name:        "COPY TO a file with no space and options",
+			query:       "copy t to'/tmp/x' WITH (FORMAT csv)",
+			errContains: "server file",
+		},
+		{
+			name:        "COPY TO a file named by an escape string",
+			query:       "COPY t TO E'/tmp/x'",
+			errContains: "server file",
+		},
+		{
+			name:        "COPY TO a file named by a Unicode escape string",
+			query:       "COPY t TO /* c */ U&'/tmp/x'",
+			errContains: "server file",
+		},
+		{
+			name:        "COPY TO a file named by a dollar-quoted string",
+			query:       "COPY t TO $$/tmp/x$$",
+			errContains: "server file",
+		},
+		{
+			name:        "COPY TO a file named by a tagged dollar-quoted string",
+			query:       "COPY (SELECT 'TO') TO $f$/tmp/x$f$",
+			errContains: "server file",
+		},
+		{
+			name:  "COPY TO STDOUT",
+			query: "COPY (SELECT 'a' AS x) TO STDOUT WITH (FORMAT csv, DELIMITER ',')",
 		},
 		{
 			name:        "lo_export",
@@ -988,6 +1129,211 @@ func TestValidateReadOnlyQuery(t *testing.T) {
 			name:        "schema-qualified pg_catalog.set_config",
 			query:       "SELECT pg_catalog.set_config('some_other_setting', 'value', false)",
 			errContains: "set_config",
+		},
+		// PostgreSQL resolves a quoted function name exactly as it does the
+		// unquoted one, so every quoted spelling must be refused too
+		// (GHSA-x7f8-wj9r-jf84). Each of the dblink forms below was
+		// confirmed to commit a write from a read-only transaction against
+		// PostgreSQL 18.
+		{
+			name:        "quoted dblink",
+			query:       `SELECT "dblink"('dbname=x', 'INSERT INTO canary VALUES (1)')`,
+			errContains: "dblink",
+		},
+		{
+			name:        "schema-qualified quoted dblink_exec with a comment before the parenthesis",
+			query:       "SELECT public . \"dblink_exec\" -- c\n ('dbname=x', 'INSERT INTO canary VALUES (1)')",
+			errContains: "dblink",
+		},
+		{
+			name:        "quoted set_config",
+			query:       `SELECT "set_config"('default_transaction_read_only', 'off', false)`,
+			errContains: "set_config",
+		},
+		{
+			name:        "schema-qualified quoted set_config",
+			query:       `SELECT pg_catalog."set_config"('some_other_setting', 'value', false)`,
+			errContains: "set_config",
+		},
+		{
+			name:        "quoted set_config in upper case is refused conservatively",
+			query:       `SELECT "SET_CONFIG"('some_other_setting', 'value', false)`,
+			errContains: "set_config",
+		},
+		{
+			name:        "quoted lo_export",
+			query:       `SELECT "lo_export"(1234, '/tmp/x')`,
+			errContains: "server-side file modification",
+		},
+		{
+			name:        "quoted pg_file_write",
+			query:       `SELECT "pg_file_write"('x', 'y', false)`,
+			errContains: "server-side file modification",
+		},
+		{
+			name:        "Unicode-escaped dblink",
+			query:       `SELECT U&"\0064blink_exec"('dbname=x', 'INSERT INTO canary VALUES (1)')`,
+			errContains: "Unicode-escaped",
+		},
+		{
+			name:        "Unicode-escaped dblink with a UESCAPE clause",
+			query:       `SELECT u&"!0064blink_exec" UESCAPE E'!'/*x*/('dbname=x', 'INSERT INTO canary VALUES (1)')`,
+			errContains: "Unicode-escaped",
+		},
+		{
+			name:        "Unicode-escaped column is refused too",
+			query:       `SELECT U&"\0061" FROM t`,
+			errContains: "Unicode-escaped",
+		},
+		// Attribute notation runs x.f as f(x), with no parenthesis after the
+		// name, and does so for a text argument; each of these committed a
+		// write through an open dblink connection against PostgreSQL 18.
+		{
+			name:        "dblink_exec in attribute notation",
+			query:       "SELECT ('INSERT INTO canary VALUES (1)').dblink_exec",
+			errContains: "dblink",
+		},
+		{
+			name:        "quoted dblink_exec in attribute notation",
+			query:       `SELECT ('INSERT INTO canary VALUES (1)') . "dblink_exec"`,
+			errContains: "dblink",
+		},
+		{
+			name:        "dblink_exec in attribute notation on a FROM alias",
+			query:       "SELECT f.dblink_exec FROM CAST('INSERT INTO canary VALUES (1)' AS text) AS f",
+			errContains: "dblink",
+		},
+		{
+			name:        "dblink_connect in attribute notation on a subscript",
+			query:       "SELECT (ARRAY['dbname=x'])[1].dblink_connect",
+			errContains: "dblink",
+		},
+		{
+			name:        "dblink_connect_u in attribute notation",
+			query:       "SELECT ('dbname=x').DBLINK_CONNECT_U",
+			errContains: "dblink",
+		},
+		{
+			name:        "dblink in attribute notation",
+			query:       `SELECT ('dbname=x')."dblink"`,
+			errContains: "dblink",
+		},
+		{
+			name:        "schema-qualified call to a dblink function with several arguments",
+			query:       "SELECT * FROM public.dblink_build_sql_insert('t', '1', 1, '{1}', '{1}')",
+			errContains: "dblink",
+		},
+		// After a dot only dblink's single-argument functions are refused,
+		// since attribute notation passes exactly one argument.
+		{
+			name:  "qualified column named like dblink",
+			query: `SELECT t."dblink_notes" FROM t`,
+		},
+		{
+			name:  "schema-qualified table named like dblink",
+			query: "SELECT * FROM public.dblink_audit",
+		},
+		{
+			name:  "qualified column named after a dblink function with two arguments",
+			query: "SELECT t.dblink_open FROM t",
+		},
+		{
+			// A set_config call inside a literal is only matched in bare,
+			// where the quotes around a quoted name are still present. The
+			// literal is refused even when nothing runs it, since a
+			// user-defined function taking it as an argument could.
+			name:        "quoted set_config inside a literal",
+			query:       `SELECT my_runner('SELECT "set_config"(''default_transaction_read_only'', ''off'', false)')`,
+			errContains: "transaction_read_only",
+		},
+		// Built-ins that run SQL given as a string reach dblink from inside
+		// a literal, where the guard does not look; each of these committed
+		// a write from a read-only transaction against PostgreSQL 18.
+		{
+			name:        "dblink_exec run by query_to_xml",
+			query:       "SELECT query_to_xml('SELECT dblink_exec(''dbname=x'', ''INSERT INTO canary VALUES (1)'')', true, false, '')",
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "quoted, schema-qualified query_to_xml_and_xmlschema",
+			query:       `SELECT pg_catalog."query_to_xml_and_xmlschema"('SELECT 1', true, false, '')`,
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "dblink_exec run by ts_stat",
+			query:       "SELECT * FROM ts_stat($q$SELECT dblink_exec('dbname=x', 'INSERT INTO canary VALUES (1)')::tsvector$q$)",
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "ts_stat in attribute notation",
+			query:       "SELECT ('SELECT ''a''::tsvector').ts_stat",
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "dblink_exec run by ts_rewrite",
+			query:       "SELECT ts_rewrite('a'::tsquery, $q$SELECT 'a'::tsquery, 'b'::tsquery FROM dblink_exec('dbname=x', 'INSERT INTO canary VALUES (1)')$q$)",
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "dblink_exec run by crosstab",
+			query:       "SELECT * FROM crosstab($q$SELECT 'r'::text, 'c'::text, x FROM dblink_exec('dbname=x', 'INSERT INTO canary VALUES (1)') x$q$) AS ct(r text, c1 text)",
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "quoted crosstab3",
+			query:       `SELECT * FROM public."crosstab3"('SELECT 1')`,
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "crosstab in attribute notation",
+			query:       "SELECT ('SELECT 1').crosstab",
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "dblink_exec injected through the connectby table name",
+			query:       "SELECT * FROM connectby($q$(SELECT 'a'::text AS k, 'b'::text AS p FROM dblink_exec('dbname=x', 'INSERT INTO canary VALUES (1)') x) s$q$, 'k', 'p', 'b', 0) AS t(k text, p text, lvl int)",
+			errContains: "run SQL given as a string",
+		},
+		{
+			name:        "dblink_exec injected through the xpath_table relation",
+			query:       "SELECT * FROM xpath_table('i', 'd', $q$(SELECT 1 AS i, '<a/>'::text AS d, dblink_exec('dbname=x', 'INSERT INTO canary VALUES (1)') AS x) s$q$, '/a', 'true') AS t(i int, a text)",
+			errContains: "xpath_table",
+		},
+		{
+			name:        "quoted, schema-qualified xpath_table",
+			query:       `SELECT * FROM public . "xpath_table"('i', 'd', 's', '/a', 'true') AS t(i int, a text)`,
+			errContains: "xpath_table",
+		},
+		{
+			name:  "xml2 xpath_string",
+			query: "SELECT xpath_string('<a>b</a>', '/a')",
+		},
+		{
+			// normal_rand is the one tablefunc function that runs no SQL.
+			name:  "tablefunc normal_rand",
+			query: "SELECT * FROM normal_rand(10, 0, 1)",
+		},
+		{
+			// query_to_xmlschema plans its query but never runs it.
+			name:  "query_to_xmlschema",
+			query: "SELECT query_to_xmlschema('SELECT 1', true, false, '')",
+		},
+		// Quoted names that are not refused function calls must still pass.
+		{
+			name:  "quoted column named like dblink",
+			query: `SELECT "dblink_notes", "set_config" FROM t`,
+		},
+		{
+			name:  "quoted column with READ WRITE in its name",
+			query: `SELECT "read write" FROM t`,
+		},
+		{
+			name:  "quoted user function",
+			query: `SELECT "MyFunc"(1)`,
+		},
+		{
+			name:  "dblink call inside a string literal is not code",
+			query: `SELECT 'select "dblink"(1)' AS note`,
 		},
 	}
 

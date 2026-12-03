@@ -34,6 +34,8 @@ databases:
       pool_max_conn_idle_time: "5m"
       # WARNING: allow_writes enables the AI to execute INSERT, UPDATE, DELETE, etc.
       # Only enable on non-production databases where data loss is acceptable.
+      # Read-only mode is a guardrail, not a security boundary; also connect as
+      # a role with SELECT privileges only (see docs/guide/security_mgmt.md).
       allow_writes: false  # Default: false (read-only)
       # Allow LLM to switch to this database (requires llm_connection_selection)
       # Set to false to hide this database from LLM switching tools

@@ -208,6 +208,59 @@ func TestStrip(t *testing.T) {
 	}
 }
 
+func TestStripExposingIdentifiers(t *testing.T) {
+	tests := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{
+			name:  "quoted identifier is replaced by its name",
+			query: `SELECT "set_config"('a', 'b', false)`,
+			want:  `SELECT  set_config ('', '', false)`,
+		},
+		{
+			name:  "schema-qualified quoted name",
+			query: `SELECT pg_catalog."set_config"(x)`,
+			want:  `SELECT pg_catalog. set_config (x)`,
+		},
+		{
+			name:  "punctuation and doubled quotes become spaces",
+			query: `SELECT "a""b(c" FROM t`,
+			want:  `SELECT  a  b c  FROM t`,
+		},
+		{
+			name:  "name cannot run into the identifier before it",
+			query: `SELECT x"dblink"(1)`,
+			want:  `SELECT x dblink (1)`,
+		},
+		{
+			name:  "literals, comments and dollar quotes are still blanked",
+			query: `SELECT '"dblink"(' /* "dblink"( */, $$"dblink"($$`,
+			want:  `SELECT ''  , $$$$`,
+		},
+		{
+			name:  "Unicode-escaped identifier is not decoded",
+			query: `SELECT U&"\0064blink"(1)`,
+			want:  `SELECT U&  0064blink (1)`,
+		},
+		{
+			name:  "unterminated quoted identifier exposes the remainder",
+			query: `SELECT "dblink(`,
+			want:  `SELECT  dblink `,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := StripExposingIdentifiers(tt.query); got != tt.want {
+				t.Errorf("StripExposingIdentifiers(%q) = %q, want %q",
+					tt.query, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestHasMultipleStatements(t *testing.T) {
 	tests := []struct {
 		residue string

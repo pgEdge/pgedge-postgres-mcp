@@ -25,11 +25,30 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// setSessionReadOnlySQL applies the session-level read-only default. It is
-// applied when a pooled connection is established and re-applied when the
-// connection is released, so that a session setting cleared during one request
-// cannot leak into the next.
-const setSessionReadOnlySQL = "SET default_transaction_read_only = 'on'"
+// readOnlySessionSQL puts a read-only connection's session into the state
+// the read-only guardrails depend on. It is applied when a pooled connection
+// is established and re-applied when the connection is released, so that
+// session state changed during one request cannot leak into the next.
+//
+//   - SET SESSION AUTHORIZATION DEFAULT and RESET ROLE return the session to
+//     the role it logged in as. Neither role nor session_authorization is
+//     touched by RESET ALL, so both are reset by name.
+//   - default_transaction_read_only is the session-level read-only default.
+//   - standard_conforming_strings and client_encoding are assumptions of the
+//     statement scanner in internal/sqltext: with the first off, a backslash
+//     ends a plain literal early, and in a client encoding such as SJIS a
+//     multibyte character can carry a backslash byte, so a statement can
+//     hide code where the scanner sees a literal. Both are set to explicit
+//     values rather than reset, since the defaults come from the server and
+//     role configuration.
+//
+// pgx sends a query without arguments by the simple query protocol, so the
+// statements run in one round trip, as one implicit transaction.
+const readOnlySessionSQL = "SET SESSION AUTHORIZATION DEFAULT; " +
+	"RESET ROLE; " +
+	"SET default_transaction_read_only = 'on'; " +
+	"SET standard_conforming_strings = 'on'; " +
+	"SET client_encoding = 'UTF8'"
 
 // readOnlyReassertTimeout bounds the re-assertion on release. A connection
 // whose state cannot be confirmed within this window is discarded.
@@ -202,22 +221,26 @@ func (c *Client) ConnectTo(connStr string) error {
 	}
 
 	// Set read-only transaction mode at the session level unless writes are explicitly allowed.
-	// This provides defense-in-depth: even if query_database logic fails, writes are blocked.
+	// This is one of the read-only guardrails described in internal/tools/readonly_guard.go.
+	// The connected role is entitled to change it, so it is not a security boundary; only
+	// the role's database privileges are.
 	// We use AfterConnect instead of RuntimeParams because RuntimeParams sets startup
 	// parameters that connection poolers like PgBouncer and HAProxy do not support.
 	if c.dbConfig == nil || !c.dbConfig.AllowWrites {
 		poolConfig.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
-			_, err := conn.Exec(ctx, setSessionReadOnlySQL)
+			_, err := conn.Exec(ctx, readOnlySessionSQL)
 			return err
 		}
 
-		// Applying the setting once at connect time is not enough on its own,
-		// because it is a session setting on a connection that outlives the
-		// request that created it. RESET ALL and DISCARD ALL both clear it,
-		// and a connection returned to the pool in that state would be handed
-		// to the next caller, and the next token, still writable. Re-assert it
-		// on release, and discard the connection if that fails rather than
-		// pooling one whose state cannot be confirmed.
+		// Applying the settings once at connect time is not enough on its
+		// own, because they are session settings on a connection that
+		// outlives the request that created it. RESET ALL and DISCARD ALL
+		// both clear the read-only default, and SET ROLE changes the role
+		// every later request runs as, so a connection returned to the pool
+		// in that state would be handed to the next caller, and the next
+		// token, still changed. Re-assert them on release, and discard the
+		// connection if that fails rather than pooling one whose state
+		// cannot be confirmed.
 		//
 		// AfterRelease runs on a goroutine and the connection is not returned
 		// to the idle pool until it returns, so this costs a round trip off
@@ -226,7 +249,7 @@ func (c *Client) ConnectTo(connStr string) error {
 			ctx, cancel := context.WithTimeout(context.Background(), readOnlyReassertTimeout)
 			defer cancel()
 
-			if _, err := conn.Exec(ctx, setSessionReadOnlySQL); err != nil {
+			if _, err := conn.Exec(ctx, readOnlySessionSQL); err != nil {
 				// Reported through internal/logging rather than this
 				// package's logger, which is silent unless
 				// PGEDGE_DB_LOG_LEVEL is set.

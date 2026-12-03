@@ -203,10 +203,12 @@ describe the query flow:
 6. Claude interprets the data and presents a natural
    language answer.
 
-All queries run in read-only transactions by default. The
-server prevents data modifications unless the database
-configuration explicitly enables write access with the
-`allow_writes` option.
+All queries run in read-only transactions by default, unless
+the database configuration explicitly enables write access
+with the `allow_writes` option. Read-only mode guards against
+accidental changes but is not a security boundary, so also
+connect as a role with read privileges only, as described in
+[Database Roles](security_mgmt.md#database-roles).
 
 ## Command-Line Flags
 

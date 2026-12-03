@@ -32,7 +32,7 @@ You should instead:
 - Use strong passwords for database users.
 - Enable SSL/TLS for database connections.
 - Configure firewall rules.
-- Use read-only database user for queries.
+- Use a database role with only `SELECT` privileges for queries.
 - Store credentials in environment variables or secrets manager.
 - Use HTTPS with valid certificates.
 - Set up API token authentication.
@@ -85,14 +85,16 @@ You should instead:
 
 ## Database Write Access
 
-By default, all database connections operate in **read-only mode**. This is
-a critical safety feature that prevents the AI from accidentally or
-unintentionally modifying your data.
+By default, all database connections operate in **read-only mode**. This
+guards against the AI modifying your data by accident; it is not a security
+boundary. The database role that the server connects as is the only control
+that holds against a client that sets out to write, as described in
+[The Limits of Read-Only Mode](#the-limits-of-read-only-mode).
 
 ### Read-Only Protection
 
-The server enforces read-only mode through several layers of
-defense-in-depth:
+The MCP Server applies the following guardrails to a read-only
+connection:
 
 - Every statement runs through the PostgreSQL extended query
   protocol, which carries exactly one statement per message. The
@@ -102,19 +104,23 @@ defense-in-depth:
 - A read-only access mode requested as part of `BEGIN` itself, so
   the transaction is never briefly writable and the mode cannot
   fail to apply separately.
-- A session-level `default_transaction_read_only` setting applied
-  when each database connection is established, and re-applied
-  when the connection returns to the pool. A connection whose
-  state cannot be confirmed is discarded rather than reused.
+- A session state applied when each database connection is
+  established, and re-applied when the connection returns to the
+  pool. The session runs as the role it logged in as, with
+  `default_transaction_read_only` on, `standard_conforming_strings`
+  on, and `client_encoding` set to `UTF8`. A connection whose state
+  cannot be confirmed is discarded rather than reused.
 - A statement guard that rejects constructs known to escape
   read-only mode. These include read-write transaction modes,
   `SET SESSION CHARACTERISTICS`, `RESET ALL`, `DISCARD`,
   transaction control, `SET ROLE`, `SET SESSION AUTHORIZATION`,
   `ALTER ROLE`, `ALTER USER`, `ALTER DATABASE`, changes to the
-  `transaction_read_only` or `default_transaction_read_only`
-  settings, and operations whose effects fall outside the
-  transaction altogether, such as `DO` blocks,
-  `COPY ... TO PROGRAM`, server-side file functions, and `dblink`.
+  `transaction_read_only`, `default_transaction_read_only`,
+  `standard_conforming_strings`, or `client_encoding` settings,
+  functions that run SQL given to them as a string, and operations
+  whose effects fall outside the transaction altogether, such as
+  `DO` blocks, `COPY ... TO PROGRAM`, `COPY` to a server file,
+  server-side file functions, and `dblink`.
   The guard also refuses more than one statement in a single
   request, since a batch lets a rejected construct travel behind an
   innocuous leading statement.
@@ -130,34 +136,31 @@ attempts to bypass the read-only restrictions.
 
 ### The Limits of Read-Only Mode
 
-Read-only mode is a safety feature, and you should understand what
-it does not do. Two of the layers above are themselves PostgreSQL
-settings: the session-level `default_transaction_read_only` value
-and the read-only access mode requested on `BEGIN`. PostgreSQL lets
-a connected role change either one through ordinary SQL, which is
-why the guard exists to intercept the attempt. The other two layers
-are not settings at all: enforcing the extended query protocol and
-running the statement guard both happen in server code, and no
-client action can reach or disable them. The guard's own limitation
-is different and narrower: it can only reject the constructs it
-recognises, so read it as a way of closing known bypasses and
-recording attempts, not as a guarantee.
+Read-only mode is a guardrail and not a security boundary. Every layer
+above runs inside the MCP Server, and the connected role is permitted to
+change the settings that two of the layers rely on: the session-level
+`default_transaction_read_only` value and the read-only access mode
+requested on `BEGIN`. The statement guard exists to stop those changes, but
+the guard can only reject the constructs it recognises. PostgreSQL offers
+many routes to a write, including functions that build SQL at runtime and
+extensions such as `dblink` that open a separate connection. Checking SQL
+text in the server can never recognise every one of them, so expect ways
+round read-only mode to exist that nobody has yet found. The project fixes
+each reported bypass as hardening, as described in the
+[security policy](https://github.com/pgEdge/pgedge-postgres-mcp/blob/main/SECURITY.md).
 
-The only enforcement a client cannot undo comes from database
-privileges, and that guarantee extends only as far as the
-privileges you actually revoke. Grant the server a role whose
-`INSERT`, `UPDATE`, and `DELETE` privileges have been revoked, as
-described in [Security Management](security_mgmt.md), and no
-amount of transaction-mode manipulation can route a write through
-that role, because the restriction no longer depends on a setting
-the client controls. Revoking those privileges does not close
-every avenue by itself; schema-modification privileges such as
-`CREATE`, `DROP`, and `ALTER`, grants on future objects, and
-execute privileges on transaction-escaping functions remain the
-deploying operator's responsibility to lock down separately. Do
-this for any deployment where the client is untrusted, and treat
-read-only mode as protection against accident rather than against
-an adversary.
+The security boundary is the database itself. PostgreSQL enforces database
+privileges, row-level security policies, and similar controls whatever SQL
+the client sends; a write that the role is not permitted to make fails
+however the statement reached the database. Give the server a role with
+`SELECT` privileges only, with write and DDL privileges revoked, and with
+`EXECUTE` revoked on functions such as `dblink`. The
+[Database Roles](security_mgmt.md#database-roles) section describes this
+setup in full. Use
+[row-level security](../advanced/row-level-security.md) to limit the rows
+and columns that the role can see. Configure the role this way for any
+deployment where the client is untrusted, and treat read-only mode as
+protection against accident rather than against an adversary.
 
 ### The `allow_writes` Setting
 
@@ -223,7 +226,7 @@ their absence to mean anything.
 ### Recommendations
 
 **Never enable writes on production databases.** Use read-only mode for
-production systems to prevent accidental data loss or corruption.
+production systems to guard against accidental data loss or corruption.
 
 **Only enable writes for:**
 
@@ -281,11 +284,11 @@ annotation, so treat both as mitigations that reduce the chance of
 a compliant assistant rather than as controls that prevent one.
 
 What does prevent a document from propagating itself is the absence
-of write access. A connection in read-only mode cannot copy a row,
-and a database role with write privileges revoked cannot do so even
-if read-only mode is defeated. Configure production connections
-that way, as described in
-[Security Management](security_mgmt.md), and this class of attack
+of write access. Read-only mode stops a compliant assistant from
+copying a row, and a database role without write privileges stops
+the copy even when read-only mode is bypassed. Configure production
+connections that way, as described in
+[Database Roles](security_mgmt.md#database-roles), and this class of attack
 cannot complete regardless of what any retrieved document says or
 which client is driving the server.
 

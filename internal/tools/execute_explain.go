@@ -67,7 +67,7 @@ DO NOT use for:
 
 <safety>
 IMPORTANT: This tool executes the query with EXPLAIN ANALYZE within a
-READ ONLY transaction to prevent side effects. However, be cautious with:
+READ ONLY transaction to guard against side effects. Be cautious with:
 - Queries that lock resources
 - Very long-running queries
 - Queries on production systems during peak load

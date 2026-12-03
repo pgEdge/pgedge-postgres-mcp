@@ -397,7 +397,7 @@ type NamedDatabaseConfig struct {
 	TargetSessionAttrs string `yaml:"target_session_attrs,omitempty"`
 
 	AvailableToUsers  []string `yaml:"available_to_users,omitempty"`  // List of usernames allowed to access this database (empty = all users)
-	AllowWrites       bool     `yaml:"allow_writes"`                  // Allow LLM to execute write queries (default: false - read-only)
+	AllowWrites       bool     `yaml:"allow_writes"`                  // Allow LLM to execute write queries (default: false - read-only, a guardrail rather than a security boundary)
 	AllowLLMSwitching *bool    `yaml:"allow_llm_switching,omitempty"` // Allow LLM to discover/switch to this database (default: true when feature enabled)
 
 	// Custom tool settings

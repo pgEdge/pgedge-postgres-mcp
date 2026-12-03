@@ -48,6 +48,35 @@ import "strings"
 // \s does not match it, so left in place it would let "READ\vWRITE" slip
 // past a pattern written as READ\s+WRITE.
 func Strip(query string) (residue string, bare string) {
+	return scan(query, false)
+}
+
+// StripExposingIdentifiers returns the residue that Strip does, except that
+// each double-quoted identifier is replaced by its name rather than by an
+// empty placeholder. Every byte of the identifier other than an ASCII letter,
+// digit or underscore, the enclosing quotes included, is written as a space,
+// so "set_config" becomes " set_config " and a name can neither run into the
+// tokens either side of it nor carry punctuation into the checks.
+//
+// PostgreSQL resolves "set_config"(...) to set_config(), so a check for a
+// function name that matched only the residue would miss every quoted
+// spelling of it. This form is for checks of that kind. It is not a
+// replacement for the residue in checks that look for keywords or clauses:
+// there a quoted identifier is a name and not a keyword, and exposing it
+// would make a column aliased "limit" look like a LIMIT clause.
+//
+// A Unicode-escaped identifier, U&"...", is exposed undecoded, so its name
+// is not reliably visible here; callers that need to see it must refuse
+// such identifiers separately.
+func StripExposingIdentifiers(query string) string {
+	residue, _ := scan(query, true)
+	return residue
+}
+
+// scan implements Strip and StripExposingIdentifiers. When
+// exposeIdentifiers is set, quoted identifiers are written to the residue
+// as described for StripExposingIdentifiers.
+func scan(query string, exposeIdentifiers bool) (residue string, bare string) {
 	var res, bar strings.Builder
 	res.Grow(len(query))
 	bar.Grow(len(query))
@@ -72,6 +101,12 @@ func Strip(query string) (residue string, bare string) {
 
 		case query[i] == '\'':
 			i = consumeQuoted(query, i, '\'', false, &res, &bar)
+
+		case query[i] == '"' && exposeIdentifiers:
+			end := endOfQuoted(query, i, '"', false)
+			bar.WriteString(query[i:end])
+			writeIdentifierName(&res, query[i:end])
+			i = end
 
 		case query[i] == '"':
 			i = consumeQuoted(query, i, '"', false, &res, &bar)
@@ -215,6 +250,21 @@ func consumeQuoted(query string, i int, quote byte, escapes bool, res, bar *stri
 	res.WriteByte(quote)
 	res.WriteByte(quote)
 	return end
+}
+
+// writeIdentifierName writes a quoted identifier, quotes included, to res
+// with every byte other than an ASCII letter, digit or underscore replaced
+// by a space. A doubled quote inside the name therefore becomes two spaces,
+// which cannot join the parts either side of it into a different name.
+func writeIdentifierName(res *strings.Builder, quoted string) {
+	for j := 0; j < len(quoted); j++ {
+		c := quoted[j]
+		if c == '_' || isASCIILetter(c) || isASCIIDigit(c) {
+			res.WriteByte(c)
+		} else {
+			res.WriteByte(' ')
+		}
+	}
 }
 
 // consumeDollarQuote reports whether a dollar-quoted block starts at i, and

@@ -628,7 +628,7 @@ Unless the connection sets `allow_writes`, queries run read-only, so
 `INSERT`, `UPDATE`, `DELETE` and other modifications fail with
 `cannot execute ... in a read-only transaction`.
 
-Read-only mode is enforced in four layers rather than by one statement.
+Read-only mode is applied in four layers rather than by one statement.
 The server requests read-only access as part of the `BEGIN` that starts
 each transaction, so there is no moment at which the transaction is
 writable and no separate statement that could fail on its own; it also
@@ -640,8 +640,11 @@ each statement for constructs known to escape read-only mode, such as
 requesting a read-write transaction or changing the settings that
 control it. Earlier releases relied on issuing `SET TRANSACTION READ
 ONLY` after the transaction had begun, which the current approach
-replaces. See [Read-Only Mode](../guide/security.md#read-only-protection) for
-the layers in full, and for what they do and do not guarantee.
+replaces. These layers are guardrails and not a security boundary; only the
+privileges of the database role prevent a determined client from writing.
+See [Read-Only Mode](../guide/security.md#read-only-protection) for the
+layers in full, and [Database Roles](../guide/security_mgmt.md#database-roles)
+for the recommended role setup.
 
 When `allow_writes` is enabled for a database connection and the
 query is a write operation, the CLI and Web UI prompt for user
