@@ -49,6 +49,12 @@ func writeAnnotations(openWorld bool) *mcp.ToolAnnotations {
 // or skips confirmation for read-only tools does not treat it as harmless,
 // but it is not destructive, and repeating a call with the same arguments
 // has no further effect.
+//
+// Only use this for a tool that writes no data at all. The CLI and web
+// clients never ask for confirmation before a tool that sets destructiveHint
+// false, so a tool that inserts or updates rows must use writeAnnotations
+// even if its writes are purely additive, which is what the MCP
+// specification otherwise allows destructiveHint false to mean.
 func sessionStateAnnotations() *mcp.ToolAnnotations {
 	readOnly := false
 	destructive := false

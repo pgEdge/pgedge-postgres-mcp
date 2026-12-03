@@ -499,6 +499,11 @@ func (c *Client) writeConfirmationSubject(name string, input map[string]interfac
 // destructiveHint that is not explicitly false; an absent destructiveHint
 // counts as possibly destructive, as the MCP specification defaults it to
 // true. An absent readOnlyHint is treated as read-only.
+//
+// Here destructiveHint false must mean that the tool writes no data, as with
+// select_database_connection, which only changes session state. The MCP
+// specification also allows it for purely additive writes, so a tool that
+// inserts rows must not set it, or it will run without confirmation.
 func (c *Client) toolMayWrite(name string) bool {
 	for _, t := range c.tools {
 		if t.Name != name {
