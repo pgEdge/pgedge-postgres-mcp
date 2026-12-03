@@ -52,7 +52,9 @@ func TestReadOnlySessionStateDoesNotPersist(t *testing.T) {
 	defer func() { _ = admin.Close(context.Background()) }()
 
 	var loginRole string
-	if err := admin.QueryRow(ctx, "SELECT session_user::text").Scan(&loginRole); err != nil {
+	var serverMajor int
+	if err := admin.QueryRow(ctx,
+		"SELECT session_user::text, current_setting('server_version_num')::int / 10000").Scan(&loginRole, &serverMajor); err != nil {
 		t.Fatalf("failed to read the login role: %v", err)
 	}
 
@@ -107,6 +109,9 @@ func TestReadOnlySessionStateDoesNotPersist(t *testing.T) {
 		// probe reads back the state set tried to change, and want is
 		// the value it must hold.
 		probe, want string
+		// removedIn is the PostgreSQL major version from which the server
+		// refuses set outright, so there is no bypass left to test.
+		removedIn int
 	}{
 		{
 			name:     "standard_conforming_strings off",
@@ -114,6 +119,8 @@ func TestReadOnlySessionStateDoesNotPersist(t *testing.T) {
 			followUp: `SELECT 'x\'' , set_config('application_name', '%s', false) -- '`,
 			probe:    "SELECT current_setting('standard_conforming_strings')",
 			want:     "on",
+			// PostgreSQL 19 refuses to turn it off (SQLSTATE 0A000).
+			removedIn: 19,
 		},
 		{
 			// In UTF8, A-acute is C3 81. Read as SJIS, C3 is a single-byte
@@ -136,6 +143,9 @@ func TestReadOnlySessionStateDoesNotPersist(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.removedIn != 0 && serverMajor >= tt.removedIn {
+				t.Skipf("PostgreSQL %d and later refuse %q", tt.removedIn, tt.set)
+			}
 			marker := "mcp_marker_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 			followUp := strings.ReplaceAll(tt.followUp, "%s", marker)
 
