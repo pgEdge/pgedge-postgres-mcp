@@ -19,11 +19,29 @@ import (
 // Uses a sliding window approach to limit brute force attacks
 type RateLimiter struct {
 	mu              sync.RWMutex
-	attempts        map[string][]time.Time // IP address -> timestamps of failed attempts
-	windowDuration  time.Duration          // Time window for rate limiting
-	maxAttempts     int                    // Maximum attempts allowed per window
-	cleanupInterval time.Duration          // How often to clean up old entries
-	stopCleanup     chan bool              // Channel to signal cleanup goroutine to stop
+	attempts        map[string][]attempt // IP address -> failed or in-flight attempts
+	nextID          uint64               // Identifies the next reservation; guarded by mu
+	windowDuration  time.Duration        // Time window for rate limiting
+	maxAttempts     int                  // Maximum attempts allowed per window
+	cleanupInterval time.Duration        // How often to clean up old entries
+	stopCleanup     chan bool            // Channel to signal cleanup goroutine to stop
+}
+
+// attempt is one entry counted against an address's limit. The id is
+// non-zero only for an entry created by Reserve, so that the
+// reservation can later remove exactly that entry and no other, even
+// when another entry carries the same timestamp.
+type attempt struct {
+	at time.Time
+	id uint64
+}
+
+// Reservation is an attempt counted against an address's limit by
+// Reserve whilst the credential check it guards is still running.
+type Reservation struct {
+	rl *RateLimiter
+	ip string
+	id uint64
 }
 
 // NewRateLimiter creates a new rate limiter with the specified parameters
@@ -35,7 +53,7 @@ func NewRateLimiter(windowMinutes int, maxAttempts int, cleanupInterval ...time.
 	}
 
 	rl := &RateLimiter{
-		attempts:        make(map[string][]time.Time),
+		attempts:        make(map[string][]attempt),
 		windowDuration:  time.Duration(windowMinutes) * time.Minute,
 		maxAttempts:     maxAttempts,
 		cleanupInterval: cleanup,
@@ -62,8 +80,8 @@ func (rl *RateLimiter) IsAllowed(ipAddress string) bool {
 	// Count attempts within the time window
 	cutoff := time.Now().Add(-rl.windowDuration)
 	validAttempts := 0
-	for _, timestamp := range attempts {
-		if timestamp.After(cutoff) {
+	for _, a := range attempts {
+		if a.at.After(cutoff) {
 			validAttempts++
 		}
 	}
@@ -76,13 +94,78 @@ func (rl *RateLimiter) RecordFailedAttempt(ipAddress string) {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
-	now := time.Now()
+	rl.attempts[ipAddress] = append(rl.attempts[ipAddress], attempt{at: time.Now()})
+}
 
-	if rl.attempts[ipAddress] == nil {
-		rl.attempts[ipAddress] = []time.Time{now}
-	} else {
-		rl.attempts[ipAddress] = append(rl.attempts[ipAddress], now)
+// Reserve atomically checks whether an address may make an
+// authentication attempt and, if so, counts the attempt against the
+// address's limit straight away, returning ok as false when the limit
+// has been reached. Login paths use it in place of IsAllowed followed by
+// RecordFailedAttempt: with that pair, every request that passed the
+// check before the first failure was recorded went on to the password
+// check, so a burst of concurrent guesses was never limited.
+//
+// A failed attempt keeps its reservation, which then ages out of the
+// window like any recorded failure. A successful one calls Release,
+// which removes that reservation alone and leaves every other entry for
+// the address in place.
+func (rl *RateLimiter) Reserve(ipAddress string) (*Reservation, bool) {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	now := time.Now()
+	valid := pruneAttempts(rl.attempts[ipAddress], now.Add(-rl.windowDuration))
+	if len(valid) >= rl.maxAttempts {
+		rl.storeAttempts(ipAddress, valid)
+		return nil, false
 	}
+
+	rl.nextID++
+	id := rl.nextID
+	rl.attempts[ipAddress] = append(valid, attempt{at: now, id: id})
+	return &Reservation{rl: rl, ip: ipAddress, id: id}, true
+}
+
+// Release removes the reservation from its address's attempts, after
+// the attempt it guarded has succeeded. It is safe to call on a nil
+// Reservation, and more than once.
+func (r *Reservation) Release() {
+	if r == nil {
+		return
+	}
+	rl := r.rl
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	attempts := rl.attempts[r.ip]
+	for i, a := range attempts {
+		if a.id == r.id {
+			rl.storeAttempts(r.ip, append(attempts[:i:i], attempts[i+1:]...))
+			return
+		}
+	}
+}
+
+// pruneAttempts returns the attempts newer than cutoff, reusing the
+// slice's backing array. The caller must hold the write lock.
+func pruneAttempts(attempts []attempt, cutoff time.Time) []attempt {
+	valid := attempts[:0]
+	for _, a := range attempts {
+		if a.at.After(cutoff) {
+			valid = append(valid, a)
+		}
+	}
+	return valid
+}
+
+// storeAttempts replaces an address's attempts, removing the address
+// from the map when none remain. The caller must hold the write lock.
+func (rl *RateLimiter) storeAttempts(ipAddress string, attempts []attempt) {
+	if len(attempts) == 0 {
+		delete(rl.attempts, ipAddress)
+		return
+	}
+	rl.attempts[ipAddress] = attempts
 }
 
 // cleanupLoop periodically removes old entries that are outside the time window
@@ -108,20 +191,7 @@ func (rl *RateLimiter) cleanup() {
 	cutoff := time.Now().Add(-rl.windowDuration)
 
 	for ip, attempts := range rl.attempts {
-		// Filter out old attempts
-		validAttempts := make([]time.Time, 0)
-		for _, timestamp := range attempts {
-			if timestamp.After(cutoff) {
-				validAttempts = append(validAttempts, timestamp)
-			}
-		}
-
-		// Update or remove entry
-		if len(validAttempts) > 0 {
-			rl.attempts[ip] = validAttempts
-		} else {
-			delete(rl.attempts, ip)
-		}
+		rl.storeAttempts(ip, pruneAttempts(attempts, cutoff))
 	}
 }
 
@@ -145,8 +215,8 @@ func (rl *RateLimiter) GetRemainingAttempts(ipAddress string) int {
 	// Count attempts within the time window
 	cutoff := time.Now().Add(-rl.windowDuration)
 	validAttempts := 0
-	for _, timestamp := range attempts {
-		if timestamp.After(cutoff) {
+	for _, a := range attempts {
+		if a.at.After(cutoff) {
 			validAttempts++
 		}
 	}

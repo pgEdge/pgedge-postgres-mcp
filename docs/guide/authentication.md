@@ -65,8 +65,11 @@ Failed authentication attempts are tracked per IP address to prevent brute force
 - This value is configurable - you can customize both the time window and attempt limit.
 - Automatic cleanup ensures that old attempts are automatically removed from memory.
 - Lockout is status-blind - rate limiting applies regardless of whether the username exists.
-- A successful login does not clear the failed attempts recorded for an
-  IP address; those attempts expire when they leave the time window.
+- A login attempt counts against the limit as soon as the attempt starts,
+  so concurrent attempts cannot exceed the limit.
+- A successful login removes only its own attempt from the count; the
+  failed attempts recorded for the IP address expire when they leave the
+  time window.
 
 The address a request is counted against comes from the network
 connection itself, so a caller cannot choose it. Deployments behind a
