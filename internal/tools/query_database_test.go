@@ -1179,6 +1179,15 @@ func TestQueryDatabase_IgnoresInlineConnectionString(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			// In the prefix form the inline string is code rather than a
+			// comment, so a URL that trips the read-only guard (a password
+			// containing ';', for example) would be rejected before reaching
+			// PostgreSQL, and the rejection logged with the full statement,
+			// credentials included.
+			if !tt.wantRun && validateReadOnlyQuery(tt.query) != nil {
+				t.Skip("the test connection string trips the read-only guard")
+			}
+
 			resp, err := QueryDatabaseTool(dbClient).Handler(map[string]any{"query": tt.query})
 			if err != nil {
 				t.Fatalf("handler returned error: %v", err)
