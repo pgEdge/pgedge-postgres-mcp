@@ -104,14 +104,12 @@ func (e *CustomToolExecutor) CreateTool(def definitions.ToolDefinition) Tool {
 	// query_database does. Clients use this to decide whether a call needs
 	// the user's confirmation, and without it a custom tool that writes was
 	// indistinguishable from one that only reads.
-	boolTrue := true
-	boolFalse := false
-	annotations := &mcp.ToolAnnotations{ReadOnlyHint: &boolTrue}
+	// Every custom tool is open-world: SQL, or a trusted procedural language
+	// calling SQL, can reach other servers through extensions such as dblink,
+	// and an untrusted language can open connections of its own.
+	annotations := readOnlyAnnotations(true)
 	if customToolMayWrite(def, e.dbClient != nil && e.dbClient.AllowWrites()) {
-		annotations = &mcp.ToolAnnotations{
-			ReadOnlyHint:    &boolFalse,
-			DestructiveHint: &boolTrue,
-		}
+		annotations = writeAnnotations(true)
 	}
 
 	return Tool{

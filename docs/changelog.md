@@ -18,6 +18,15 @@ and this project adheres to
   one-off step to create the role; see the upgrade note in
   `README-DOCKER.md`. The `claude-try-it` installers now publish the demo
   database on `127.0.0.1` only.
+- All built-in tools now advertise MCP tool annotations; previously
+  only `query_database` and custom tools did. Every tool now declares
+  `readOnlyHint` and `openWorldHint`. The hint is true for the tools
+  that call an external embedding provider (`generate_embedding`,
+  `similarity_search` and `search_knowledgebase`), and for
+  `query_database` and custom tools, since arbitrary SQL can reach
+  other servers through extensions such as `dblink`.
+  `select_database_connection` is marked as neither read-only nor
+  destructive, since it changes the database that later calls use.
 
 ### Fixed
 

@@ -311,12 +311,27 @@ describe('toolMayWrite', () => {
         { name: 'query_database' },
         { name: 'custom_writer', annotations: { readOnlyHint: false } },
         { name: 'custom_reader', annotations: { readOnlyHint: true } },
+        {
+            name: 'destructive_writer',
+            annotations: { readOnlyHint: false, destructiveHint: true },
+        },
+        {
+            name: 'select_database_connection',
+            annotations: { readOnlyHint: false, destructiveHint: false },
+        },
+        { name: 'destructive_hint_only', annotations: { destructiveHint: true } },
         { name: 'unannotated' },
     ];
 
     it('reports true only for an explicit readOnlyHint of false', () => {
         expect(toolMayWrite(tools, 'custom_writer')).toBe(true);
+        expect(toolMayWrite(tools, 'destructive_writer')).toBe(true);
         expect(toolMayWrite(tools, 'custom_reader')).toBe(false);
+        expect(toolMayWrite(tools, 'destructive_hint_only')).toBe(false);
+    });
+
+    it('ignores a tool that explicitly declares itself non-destructive', () => {
+        expect(toolMayWrite(tools, 'select_database_connection')).toBe(false);
     });
 
     it('treats a missing annotation as read-only', () => {

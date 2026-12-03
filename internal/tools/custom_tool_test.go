@@ -1041,6 +1041,10 @@ func TestCreateToolAnnotations(t *testing.T) {
 	if !*tool.Definition.Annotations.ReadOnlyHint {
 		t.Error("a tool on a connection that cannot write should be advertised read-only")
 	}
+	if tool.Definition.Annotations.OpenWorldHint == nil ||
+		!*tool.Definition.Annotations.OpenWorldHint {
+		t.Error("a custom tool should be advertised as open-world")
+	}
 }
 
 // perlHostilePayload is an argument value that runs Perl if it is ever

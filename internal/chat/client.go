@@ -472,7 +472,10 @@ func (c *Client) setTools(tools []mcp.Tool) {
 //
 // A tool that advertises no annotation at all is not confirmed, which keeps
 // the built-in read-only tools quiet. Any new tool capable of writing must
-// therefore advertise readOnlyHint false to be caught here.
+// therefore advertise readOnlyHint false to be caught here. A tool that is not
+// read-only but explicitly advertises destructiveHint false, such as
+// select_database_connection, only changes session state and is not
+// confirmed either.
 func (c *Client) writeConfirmationSubject(name string, input map[string]interface{}) (string, bool) {
 	if name == "query_database" {
 		queryStr, ok := input["query"].(string)
@@ -492,16 +495,25 @@ func (c *Client) writeConfirmationSubject(name string, input map[string]interfac
 }
 
 // toolMayWrite reports whether the named tool advertises that it can modify
-// the database. Only an explicit readOnlyHint of false counts; an absent
-// annotation is treated as read-only.
+// data in the database. It needs an explicit readOnlyHint of false, and a
+// destructiveHint that is not explicitly false; an absent destructiveHint
+// counts as possibly destructive, as the MCP specification defaults it to
+// true. An absent readOnlyHint is treated as read-only.
+//
+// Here destructiveHint false must mean that the tool writes no data, as with
+// select_database_connection, which only changes session state. The MCP
+// specification also allows it for purely additive writes, so a tool that
+// inserts rows must not set it, or it will run without confirmation.
 func (c *Client) toolMayWrite(name string) bool {
 	for _, t := range c.tools {
 		if t.Name != name {
 			continue
 		}
-		return t.Annotations != nil &&
-			t.Annotations.ReadOnlyHint != nil &&
-			!*t.Annotations.ReadOnlyHint
+		a := t.Annotations
+		if a == nil || a.ReadOnlyHint == nil || *a.ReadOnlyHint {
+			return false
+		}
+		return a.DestructiveHint == nil || *a.DestructiveHint
 	}
 	return false
 }

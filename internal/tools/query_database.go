@@ -263,19 +263,13 @@ func QueryDatabaseTool(dbClient *database.Client) Tool {
   Exercise extreme caution when executing queries that modify data.`
 	}
 
-	// Build tool annotations based on write access
-	boolTrue := true
-	boolFalse := false
-	var annotations *mcp.ToolAnnotations
+	// Advertise write access through the annotations too, so that clients
+	// can decide whether a call needs the user's confirmation. It is
+	// open-world, because arbitrary SQL can reach other servers through
+	// extensions such as dblink or postgres_fdw.
+	annotations := readOnlyAnnotations(true)
 	if allowWrites {
-		annotations = &mcp.ToolAnnotations{
-			ReadOnlyHint:    &boolFalse,
-			DestructiveHint: &boolTrue,
-		}
-	} else {
-		annotations = &mcp.ToolAnnotations{
-			ReadOnlyHint: &boolTrue,
-		}
+		annotations = writeAnnotations(true)
 	}
 
 	return Tool{
