@@ -22,12 +22,13 @@ import (
 // This test helps catch compatibility issues across different PostgreSQL versions
 func TestAllResources_Integration(t *testing.T) {
 	// Skip if no database connection available
-	if os.Getenv("TEST_PGEDGE_POSTGRES_CONNECTION_STRING") == "" {
+	connStr := os.Getenv("TEST_PGEDGE_POSTGRES_CONNECTION_STRING")
+	if connStr == "" {
 		t.Skip("TEST_PGEDGE_POSTGRES_CONNECTION_STRING not set, skipping integration test")
 	}
 
-	client := database.NewClient(nil)
-	if err := client.Connect(); err != nil {
+	client := database.NewClientWithConnectionString(connStr, nil)
+	if err := client.ConnectTo(connStr); err != nil {
 		t.Fatalf("Failed to connect to database: %v", err)
 	}
 	defer client.Close()

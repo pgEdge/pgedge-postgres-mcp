@@ -359,7 +359,7 @@ func TestClientManager_Concurrency(t *testing.T) {
 		t.Skip("TEST_PGEDGE_POSTGRES_CONNECTION_STRING not set, skipping database test")
 	}
 
-	cm := NewClientManagerWithConfig(nil)
+	cm := NewClientManagerWithConfig(testDBConfig(t))
 	defer cm.CloseAll()
 
 	// Launch multiple goroutines trying to get the same client

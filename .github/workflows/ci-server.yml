@@ -86,7 +86,16 @@ jobs:
                   ls -lh bin/pgedge-postgres-mcp
                   file bin/pgedge-postgres-mcp
 
+            - name: Wait for PostgreSQL
+              run: |
+                  until pg_isready -h localhost -p 5432 -U postgres; do
+                    echo "Waiting for PostgreSQL..."
+                    sleep 2
+                  done
+
             - name: Run server unit tests
+              env:
+                  TEST_PGEDGE_POSTGRES_CONNECTION_STRING: "postgres://postgres:postgres@localhost:5432/testdb?sslmode=disable"
               run: go test -v -race -coverprofile=coverage.out -covermode=atomic ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/crypto/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./cmd/pgedge-pg-mcp-svr/...
 
             - name: Generate coverage report
@@ -94,13 +103,6 @@ jobs:
               run: |
                   go tool cover -html=coverage.out -o coverage-server.html
                   go tool cover -func=coverage.out
-
-            - name: Wait for PostgreSQL
-              run: |
-                  until pg_isready -h localhost -p 5432 -U postgres; do
-                    echo "Waiting for PostgreSQL..."
-                    sleep 2
-                  done
 
             - name: Run integration tests
               env:
