@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 
 	"pgedge-postgres-mcp/internal/auth"
@@ -292,5 +293,98 @@ func TestAuthenticateUserTool_WithRateLimiter(t *testing.T) {
 
 	if response.IsError {
 		t.Error("expected success response")
+	}
+}
+
+// TestAuthenticateUserTool_SuccessKeepsFailures pins the fix for
+// GHSA-pc3g-fh25-w8wr: a successful login must not clear failures
+// recorded from the same address against other usernames.
+func TestAuthenticateUserTool_SuccessKeepsFailures(t *testing.T) {
+	userStore := auth.InitializeUserStore()
+	for _, u := range []string{"attacker", "victim"} {
+		if err := userStore.AddUser(u, u+"-password", "test user"); err != nil {
+			t.Fatalf("failed to add user %s: %v", u, err)
+		}
+	}
+	rateLimiter := auth.NewRateLimiter(15, 3)
+	defer rateLimiter.Stop()
+	tool := AuthenticateUserTool(userStore, rateLimiter, 0)
+	ctx := context.WithValue(context.Background(), auth.IPAddressContextKey, "192.0.2.1")
+
+	login := func(username, password string) error {
+		_, err := tool.Handler(map[string]interface{}{
+			"__context": ctx,
+			"username":  username,
+			"password":  password,
+		})
+		return err
+	}
+
+	for i := 0; i < 3; i++ {
+		if err := login("victim", "guess"); err == nil {
+			t.Fatalf("guess %d unexpectedly succeeded", i)
+		}
+		if i < 2 {
+			if err := login("attacker", "attacker-password"); err != nil {
+				t.Fatalf("own login after guess %d: %v", i, err)
+			}
+		}
+	}
+
+	err := login("victim", "victim-password")
+	if err == nil || !strings.Contains(err.Error(), "too many failed authentication attempts") {
+		t.Fatalf("expected the address to be rate limited, got %v", err)
+	}
+}
+
+// TestAuthenticateUserTool_ConcurrentBurstLimited pins the burst half
+// of GHSA-pc3g-fh25-w8wr: with a limit of 3, a burst of concurrent wrong
+// guesses from one address must have exactly 3 reach the password
+// check, rather than every one that started before the first failure
+// was recorded.
+func TestAuthenticateUserTool_ConcurrentBurstLimited(t *testing.T) {
+	t.Parallel()
+	userStore := auth.InitializeUserStore()
+	if err := userStore.AddUser("victim", "victim-password", "test user"); err != nil {
+		t.Fatalf("failed to add user: %v", err)
+	}
+	const limit, callers = 3, 40
+	rateLimiter := auth.NewRateLimiter(15, limit)
+	defer rateLimiter.Stop()
+	tool := AuthenticateUserTool(userStore, rateLimiter, 0)
+	ctx := context.WithValue(context.Background(), auth.IPAddressContextKey, "192.0.2.1")
+
+	start := make(chan struct{})
+	errs := make(chan error, callers)
+	var wg sync.WaitGroup
+	for i := 0; i < callers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, err := tool.Handler(map[string]interface{}{
+				"__context": ctx,
+				"username":  "victim",
+				"password":  "guess",
+			})
+			errs <- err
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	checked := 0
+	for err := range errs {
+		switch {
+		case err == nil:
+			t.Fatal("a wrong guess succeeded")
+		case strings.Contains(err.Error(), "too many failed authentication attempts"):
+		default:
+			checked++
+		}
+	}
+	if checked != limit {
+		t.Fatalf("%d of %d concurrent guesses reached the password check, want %d", checked, callers, limit)
 	}
 }

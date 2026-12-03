@@ -13,6 +13,7 @@ package oauth
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"pgedge-postgres-mcp/internal/auth"
@@ -84,6 +85,78 @@ func TestUserStoreAuthenticatorRateLimited(t *testing.T) {
 	// a different address is unaffected
 	if _, err := a.Authenticate(context.Background(), "alice", "correct horse", "192.0.2.2"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestUserStoreAuthenticatorSuccessKeepsFailures pins the fix for
+// GHSA-pc3g-fh25-w8wr: a successful login must not clear failures
+// recorded from the same address, or an attacker holding one valid
+// account could interleave logins to it between guesses at another and
+// never reach the limit.
+func TestUserStoreAuthenticatorSuccessKeepsFailures(t *testing.T) {
+	store := newUserStore(t)
+	if err := store.AddUser("bob", "battery staple", "test"); err != nil {
+		t.Fatal(err)
+	}
+	rl := auth.NewRateLimiter(15, 3)
+	defer rl.Stop()
+	a := &UserStoreAuthenticator{Users: store, RateLimiter: rl}
+	ctx := context.Background()
+	const ip = "192.0.2.1"
+
+	for i := 0; i < 3; i++ {
+		if _, err := a.Authenticate(ctx, "bob", "guess", ip); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("guess %d: %v", i, err)
+		}
+		if i < 2 {
+			if _, err := a.Authenticate(ctx, "alice", "correct horse", ip); err != nil {
+				t.Fatalf("own login after guess %d: %v", i, err)
+			}
+		}
+	}
+	if _, err := a.Authenticate(ctx, "bob", "battery staple", ip); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("expected the address to be rate limited, got %v", err)
+	}
+}
+
+// TestUserStoreAuthenticatorConcurrentBurstLimited pins the burst half
+// of GHSA-pc3g-fh25-w8wr for the OAuth login pages: with a limit of 3,
+// exactly 3 of a burst of concurrent wrong guesses from one address may
+// reach the password check.
+func TestUserStoreAuthenticatorConcurrentBurstLimited(t *testing.T) {
+	t.Parallel()
+	const limit, callers = 3, 40
+	rl := auth.NewRateLimiter(15, limit)
+	defer rl.Stop()
+	a := &UserStoreAuthenticator{Users: newUserStore(t), RateLimiter: rl}
+
+	start := make(chan struct{})
+	errs := make(chan error, callers)
+	var wg sync.WaitGroup
+	for i := 0; i < callers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, err := a.Authenticate(context.Background(), "alice", "guess", "192.0.2.1")
+			errs <- err
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	checked := 0
+	for err := range errs {
+		switch {
+		case errors.Is(err, ErrInvalidCredentials):
+			checked++
+		case !errors.Is(err, ErrRateLimited):
+			t.Fatalf("unexpected result: %v", err)
+		}
+	}
+	if checked != limit {
+		t.Fatalf("%d of %d concurrent guesses reached the password check, want %d", checked, callers, limit)
 	}
 }
 

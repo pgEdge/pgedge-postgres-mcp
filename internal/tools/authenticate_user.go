@@ -81,27 +81,32 @@ func AuthenticateUserTool(userStore *auth.UserStore, rateLimiter *auth.RateLimit
 			// Get IP address from context for rate limiting
 			ipAddress := auth.GetIPAddressFromContext(ctx)
 
-			// Check rate limit if rate limiter is configured
+			// Count the attempt against the address before checking the
+			// password, so that concurrent attempts already in flight
+			// are counted too; a failure keeps its reservation as the
+			// recorded failure.
+			var reservation *auth.Reservation
 			if rateLimiter != nil && ipAddress != "" {
-				if !rateLimiter.IsAllowed(ipAddress) {
+				r, ok := rateLimiter.Reserve(ipAddress)
+				if !ok {
 					return mcp.ToolResponse{}, fmt.Errorf("too many failed authentication attempts from this IP address, please try again later")
 				}
+				reservation = r
 			}
 
 			// Authenticate user
 			token, expiration, err := userStore.AuthenticateUser(username, password, maxFailedAttempts)
 			if err != nil {
-				// Record failed attempt for rate limiting
-				if rateLimiter != nil && ipAddress != "" {
-					rateLimiter.RecordFailedAttempt(ipAddress)
-				}
 				return mcp.ToolResponse{}, fmt.Errorf("authentication failed: %w", err)
 			}
 
-			// Reset rate limit on successful authentication
-			if rateLimiter != nil && ipAddress != "" {
-				rateLimiter.Reset(ipAddress)
-			}
+			// A successful login releases its own reservation and
+			// deliberately leaves every other failure recorded against
+			// the address in place, to age out of the window. Clearing
+			// them here would let anyone holding one valid account
+			// interleave logins to it between guesses at another,
+			// keeping the count under the limit indefinitely.
+			reservation.Release()
 
 			// Return session token and expiration as JSON in the text response
 			// The client will parse this to extract the token

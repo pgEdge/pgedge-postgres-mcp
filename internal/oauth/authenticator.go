@@ -36,9 +36,10 @@ type Authenticator interface {
 
 // UserStoreAuthenticator implements Authenticator against the server's
 // in-memory user store, mirroring the behaviour of the authenticate_user
-// MCP tool: a configured RateLimiter is checked before consulting the
-// store, and failed attempts are recorded against the client IP so that
-// repeated bad logins are throttled.
+// MCP tool: each attempt is reserved against the client IP on a
+// configured RateLimiter before consulting the store, and kept as a
+// failure unless the login succeeds, so that repeated bad logins are
+// throttled.
 type UserStoreAuthenticator struct {
 	// Users is the user store to authenticate against.
 	Users *auth.UserStore
@@ -57,10 +58,16 @@ type UserStoreAuthenticator struct {
 // Authenticate verifies username and password against the user store,
 // returning the username as the subject on success.
 func (a *UserStoreAuthenticator) Authenticate(ctx context.Context, username, password, clientIP string) (string, error) {
+	// The attempt is counted against the address before the password
+	// check, so that concurrent attempts already in flight are counted
+	// too; a failure keeps its reservation as the recorded failure.
+	var reservation *auth.Reservation
 	if a.RateLimiter != nil && clientIP != "" {
-		if !a.RateLimiter.IsAllowed(clientIP) {
+		r, ok := a.RateLimiter.Reserve(clientIP)
+		if !ok {
 			return "", ErrRateLimited
 		}
+		reservation = r
 	}
 
 	// VerifyCredentials fails an unknown or disabled username in the
@@ -68,15 +75,13 @@ func (a *UserStoreAuthenticator) Authenticate(ctx context.Context, username, pas
 	// to keep the response time from revealing which usernames exist.
 	err := a.Users.VerifyCredentials(username, password, a.MaxFailedAttempts)
 	if err != nil {
-		if a.RateLimiter != nil && clientIP != "" {
-			a.RateLimiter.RecordFailedAttempt(clientIP)
-		}
 		return "", ErrInvalidCredentials
 	}
 
-	if a.RateLimiter != nil && clientIP != "" {
-		a.RateLimiter.Reset(clientIP)
-	}
-
+	// Only this attempt's own reservation is released: other failures
+	// recorded against the address are left to age out of the window,
+	// since they may belong to guesses at other accounts; see
+	// authenticate_user.go.
+	reservation.Release()
 	return username, nil
 }
