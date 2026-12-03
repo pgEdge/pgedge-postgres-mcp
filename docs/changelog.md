@@ -21,6 +21,12 @@ and this project adheres to
 
 ### Fixed
 
+- The `count_rows` tool's `where` parameter accepts a precision on a
+  `TIMESTAMP`, `TIME` or `INTERVAL` literal, such as
+  `TIMESTAMP(0) '2026-01-01'`, a parenthesised zone after
+  `AT TIME ZONE`, and `OVERLAPS` between two parenthesised ranges;
+  1.2.0 rejected each of these as a function call
+  ([#319](https://github.com/pgEdge/pgedge-postgres-mcp/issues/319)).
 - The `-remove-token` option no longer panics when the identifier is
   longer than a stored token hash; such an identifier cannot match
   that hash, although it still removes a token whose ID it equals. The
