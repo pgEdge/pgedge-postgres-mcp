@@ -728,8 +728,10 @@ func TestAfterReleaseRestoresSessionState(t *testing.T) {
 	// succeeds. The name is generated so that concurrent runs of this
 	// suite cannot collide, and the role is dropped only by this test.
 	var loginRole, isSuper string
+	var serverMajor int
 	if err := pool.QueryRow(ctx,
-		"SELECT session_user, current_setting('is_superuser')").Scan(&loginRole, &isSuper); err != nil {
+		"SELECT session_user, current_setting('is_superuser'), "+
+			"current_setting('server_version_num')::int / 10000").Scan(&loginRole, &isSuper, &serverMajor); err != nil {
 		t.Fatalf("failed to read the login role: %v", err)
 	}
 	suffix := make([]byte, 8)
@@ -763,6 +765,9 @@ func TestAfterReleaseRestoresSessionState(t *testing.T) {
 		want, poisoned string
 		// superuserOnly marks a poisoning only a superuser can perform.
 		superuserOnly bool
+		// removedIn is the PostgreSQL major version from which the server
+		// refuses the poisoning outright, so there is nothing to restore.
+		removedIn int
 	}{
 		{
 			// RESET ALL is what clears the session default.
@@ -771,6 +776,8 @@ func TestAfterReleaseRestoresSessionState(t *testing.T) {
 			probe:    "SELECT current_setting('default_transaction_read_only')",
 			want:     "on",
 			poisoned: "off",
+			// PostgreSQL 19 refuses to turn it off (SQLSTATE 0A000).
+			removedIn: 19,
 		},
 		{
 			name:     "standard_conforming_strings",
@@ -807,6 +814,10 @@ func TestAfterReleaseRestoresSessionState(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.superuserOnly && isSuper != "on" {
 				t.Skipf("only a superuser can set %s", tt.name)
+			}
+			if tt.removedIn != 0 && serverMajor >= tt.removedIn {
+				t.Skipf("PostgreSQL %d and later cannot poison %s",
+					tt.removedIn, tt.name)
 			}
 
 			acquired, err := pool.Acquire(ctx)
