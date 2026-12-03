@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -582,6 +583,13 @@ func (s *UserStore) RemoveUser(username string) error {
 	return nil
 }
 
+// ErrInvalidCredentials is the only error a failed password check
+// returns, whether the username is unknown, the account is disabled
+// (manually or by lockout), or the password is wrong, so that a caller
+// who is not yet authenticated cannot learn which usernames exist or
+// which accounts are disabled.
+var ErrInvalidCredentials = errors.New("invalid username or password")
+
 // VerifyCredentials checks the username and password, counting failures
 // and locking the account out after maxFailedAttempts (when > 0), and on
 // success records the login time and resets the failure counter. It
@@ -604,17 +612,17 @@ func (s *UserStore) VerifyCredentials(username, password string, maxFailedAttemp
 func (s *UserStore) verifyCredentials(username, password string, maxFailedAttempts int) (string, error) {
 	s.mu.Lock()
 
+	// An unknown user and a disabled one fail with the same error as a
+	// wrong password, since this is reached by callers who are not yet
+	// authenticated. A disabled account's own password is deliberately
+	// not checked, so a correct guess is not confirmed either; the
+	// password is compared against the dummy hash instead, so that the
+	// response takes as long as any other failed login.
 	user, exists := s.Users[username]
-	if !exists {
+	if !exists || !user.Enabled {
 		s.mu.Unlock()
 		equaliseFailedLogin(password)
-		return "", fmt.Errorf("invalid username or password")
-	}
-
-	if !user.Enabled {
-		s.mu.Unlock()
-		equaliseFailedLogin(password)
-		return "", fmt.Errorf("user account is disabled")
+		return "", ErrInvalidCredentials
 	}
 
 	hash := user.PasswordHash
@@ -650,7 +658,7 @@ func (s *UserStore) verifyCredentials(username, password string, maxFailedAttemp
 		if lockedOut {
 			s.notifyRevoked(username)
 		}
-		return "", fmt.Errorf("invalid username or password")
+		return "", ErrInvalidCredentials
 	}
 
 	// The password matched the hash read earlier, but it only grants a
@@ -660,7 +668,7 @@ func (s *UserStore) verifyCredentials(username, password string, maxFailedAttemp
 	// and the login fails without touching the record.
 	if !exists || !user.Enabled || user.PasswordHash != hash {
 		s.mu.Unlock()
-		return "", fmt.Errorf("invalid username or password")
+		return "", ErrInvalidCredentials
 	}
 
 	// Update last login time (this will be persisted)

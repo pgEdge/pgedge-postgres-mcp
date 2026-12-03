@@ -171,28 +171,48 @@ func TestAuthenticateUserTool_InvalidPasswordType(t *testing.T) {
 	}
 }
 
+// TestAuthenticateUserTool_AuthenticationFailed checks that the tool,
+// which unauthenticated callers can reach, returns one identical error
+// for a wrong password, an unknown user and a disabled user, so it does
+// not reveal which usernames exist or which accounts are disabled.
 func TestAuthenticateUserTool_AuthenticationFailed(t *testing.T) {
-	userStore := auth.InitializeUserStore()
-	// Add a user with known password
-	err := userStore.AddUser("testuser", "correctpassword", "test user")
-	if err != nil {
-		t.Fatalf("failed to add user: %v", err)
+	const want = "authentication failed: invalid username or password"
+
+	tests := []struct {
+		name     string
+		disable  bool
+		username string
+		password string
+	}{
+		{name: "wrong password", username: "testuser", password: "wrongpassword"},
+		{name: "unknown user", username: "nonexistent", password: "correctpassword"},
+		{name: "disabled user", disable: true, username: "testuser", password: "correctpassword"},
 	}
 
-	tool := AuthenticateUserTool(userStore, nil, 5)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			userStore := auth.InitializeUserStore()
+			if err := userStore.AddUser("testuser", "correctpassword", "test user"); err != nil {
+				t.Fatalf("failed to add user: %v", err)
+			}
+			if tt.disable {
+				if err := userStore.DisableUser("testuser"); err != nil {
+					t.Fatalf("failed to disable user: %v", err)
+				}
+			}
 
-	args := map[string]interface{}{
-		"username": "testuser",
-		"password": "wrongpassword",
-	}
-
-	_, err = tool.Handler(args)
-	if err == nil {
-		t.Error("expected error for wrong password")
-	}
-
-	if !strings.Contains(err.Error(), "authentication failed") {
-		t.Errorf("expected 'authentication failed' error, got: %v", err)
+			tool := AuthenticateUserTool(userStore, nil, 5)
+			_, err := tool.Handler(map[string]interface{}{
+				"username": tt.username,
+				"password": tt.password,
+			})
+			if err == nil {
+				t.Fatal("expected authentication to fail")
+			}
+			if err.Error() != want {
+				t.Errorf("error = %q, want %q", err.Error(), want)
+			}
+		})
 	}
 }
 
@@ -272,24 +292,5 @@ func TestAuthenticateUserTool_WithRateLimiter(t *testing.T) {
 
 	if response.IsError {
 		t.Error("expected success response")
-	}
-}
-
-func TestAuthenticateUserTool_NonexistentUser(t *testing.T) {
-	userStore := auth.InitializeUserStore()
-	tool := AuthenticateUserTool(userStore, nil, 5)
-
-	args := map[string]interface{}{
-		"username": "nonexistent",
-		"password": "somepassword",
-	}
-
-	_, err := tool.Handler(args)
-	if err == nil {
-		t.Error("expected error for non-existent user")
-	}
-
-	if !strings.Contains(err.Error(), "authentication failed") {
-		t.Errorf("expected 'authentication failed' error, got: %v", err)
 	}
 }

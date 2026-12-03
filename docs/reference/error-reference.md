@@ -328,8 +328,9 @@ returns a session token.
 
 - The tool returns "invalid username or password" when the
   credentials do not match a stored user.
-- The tool returns "user account is disabled" when the account
-  has been locked by an administrator.
+- The tool returns the same "invalid username or password" error
+  for a disabled account, so the response does not reveal whether
+  an account exists or is disabled.
 
 ## Database Access Errors
 
