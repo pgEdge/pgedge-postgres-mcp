@@ -943,6 +943,15 @@ connect_existing_auto() {
 
 cleanup_old_demos() {
   local old
+  # The demo database lives in a named volume that outlives its container.
+  # Remove it too: a volume from an earlier install has no "app" role, and
+  # PostgreSQL only creates one when it initialises an empty volume.
+  if [ -f "$DEMO_DIR/docker-compose.yml" ]; then
+    warn "Removing the previous demo database; anything you added to it is lost."
+    docker compose -f "$DEMO_DIR/docker-compose.yml" down -v >/dev/null 2>&1 \
+      || docker-compose -f "$DEMO_DIR/docker-compose.yml" down -v >/dev/null 2>&1 \
+      || true
+  fi
   for old in $(docker ps -a --filter "name=pgedge-demo-" \
                --format '{{.Names}}' 2>/dev/null); do
     info "Removing old demo container: $old"
@@ -984,9 +993,10 @@ services:
     container_name: PGEDGE_CONTAINER_NAME
     command: postgres -c listen_addresses='*' -c shared_preload_libraries='pg_stat_statements'
     environment:
-      POSTGRES_USER: demo
-      POSTGRES_PASSWORD: demo123
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_example_password
       POSTGRES_DB: northwind
+      APP_DB_PASSWORD: app_example_password
     volumes:
       - pgdata:/var/lib/postgresql/data
     configs:
@@ -997,10 +1007,10 @@ services:
         target: /docker-entrypoint-initdb.d/02-enable-extensions.sh
         mode: 0755
     ports:
-      - "PGEDGE_HOST_PORT:5432"
+      - "127.0.0.1:PGEDGE_HOST_PORT:5432"
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U demo -d northwind"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d northwind"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -1020,6 +1030,25 @@ configs:
       psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" -f /tmp/northwind.sql
       rm -f /tmp/northwind.sql
       echo "Northwind dataset loaded"
+      # The MCP Server connects as "app", a role that can read the
+      # Northwind data but owns nothing and cannot change anything.
+      echo "Creating the read-only app role..."
+      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" <<'EOSQL'
+      \getenv app_password APP_DB_PASSWORD
+      CREATE ROLE app LOGIN PASSWORD :'app_password'
+          NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+      REVOKE ALL ON DATABASE :"DBNAME" FROM PUBLIC;
+      GRANT CONNECT ON DATABASE :"DBNAME" TO app;
+      REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+      REVOKE EXECUTE ON FUNCTION lo_create(oid), lo_creat(integer),
+          lo_from_bytea(oid, bytea), lo_put(oid, bigint, bytea) FROM PUBLIC;
+      GRANT USAGE ON SCHEMA northwind TO app;
+      GRANT SELECT ON ALL TABLES IN SCHEMA northwind TO app;
+      GRANT SELECT ON ALL SEQUENCES IN SCHEMA northwind TO app;
+      ALTER DEFAULT PRIVILEGES IN SCHEMA northwind GRANT SELECT ON TABLES TO app;
+      ALTER DEFAULT PRIVILEGES IN SCHEMA northwind GRANT SELECT ON SEQUENCES TO app;
+      EOSQL
+      echo "Read-only app role created"
   enable-extensions:
     content: |-
       #!/usr/bin/env bash
@@ -1042,11 +1071,13 @@ COMPOSE
     || { warn "Failed to start demo database."; DB_CONFIGURED=false; return; }
 
   info "Waiting for database to be ready..."
+  # Check over TCP, which the server only accepts once initialisation
+  # (including creating the app role) has finished
   for _ in $(seq 1 24); do
-    if docker exec "$CONTAINER_NAME" pg_isready -U demo -d northwind >/dev/null 2>&1; then
+    if docker exec "$CONTAINER_NAME" pg_isready -h 127.0.0.1 -U app -d northwind >/dev/null 2>&1; then
       ok "Demo database ready (northwind on localhost:$DEMO_PORT, container: $CONTAINER_NAME)"
       DB_HOST="localhost"; DB_PORT="$DEMO_PORT"; DB_NAME="northwind"
-      DB_USER="demo"; DB_PASS="demo123"; DB_CONFIGURED=true
+      DB_USER="app"; DB_PASS="app_example_password"; DB_CONFIGURED=true
       return
     fi
     sleep 5
@@ -1054,7 +1085,7 @@ COMPOSE
 
   warn "Database is still starting. It may need another minute."
   DB_HOST="localhost"; DB_PORT="$DEMO_PORT"; DB_NAME="northwind"
-  DB_USER="demo"; DB_PASS="demo123"; DB_CONFIGURED=true
+  DB_USER="app"; DB_PASS="app_example_password"; DB_CONFIGURED=true
 }
 
 # ─── Database connection test ───────────────────────────────────────────────

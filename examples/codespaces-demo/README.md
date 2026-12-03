@@ -44,13 +44,18 @@ Then click **Open in Codespaces** from the repo page.
 - "Analyze order trends by month"
 - "Show me the slowest queries from pg_stat_statements"
 
+The MCP Server connects as the read-only `app` role, so `pg_stat_statements`
+shows the text of its own queries only; statements run by other roles, such
+as the `postgres` superuser that loads the data, appear as
+`<insufficient privilege>`.
+
 ## What's inside
 
 | Component | Details |
 |-----------|---------|
 | PostgreSQL 17 | pgEdge Enterprise with Spock, pg_stat_statements |
 | Northwind dataset | Customers, orders, products (13 tables, ~1000 rows) |
-| pgEdge MCP Server | Natural language to SQL, read-only queries |
+| pgEdge MCP Server | Natural language to SQL, read-only `app` role |
 | Web UI | Chat interface on port 8081 |
 
 ## Managing the demo
@@ -61,6 +66,11 @@ docker compose -f examples/codespaces-demo/docker-compose.yml restart    # Resta
 docker compose -f examples/codespaces-demo/docker-compose.yml down       # Stop
 docker compose -f examples/codespaces-demo/docker-compose.yml down -v    # Stop + reset data
 ```
+
+A database volume created by an earlier version of this demo has no `app`
+role, so the MCP Server cannot connect to it. Run the `down -v` command
+above once to recreate the volume; this deletes the demo database, which is
+reloaded from the Northwind dataset on the next start.
 
 ## Your API key stays private
 

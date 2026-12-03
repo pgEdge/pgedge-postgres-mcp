@@ -9,6 +9,16 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- The Docker Compose examples, the Codespaces and `claude-try-it` demos
+  and the Helm chart now connect the MCP Server as a non-superuser `app`
+  role that can read the data but owns nothing, in place of the
+  `postgres` superuser. An existing production Compose volume needs a
+  one-off step to create the role; see the upgrade note in
+  `README-DOCKER.md`. The `claude-try-it` installers now publish the demo
+  database on `127.0.0.1` only.
+
 ### Fixed
 
 - The `-remove-token` option no longer panics when the identifier is
@@ -28,6 +38,15 @@ and this project adheres to
   tools work on OpenAI models such as `gpt-6-luna`, which accept
   function tools on Chat Completions only with reasoning turned off;
   the server and CLI now send those requests to the Responses API.
+- The example Compose healthchecks for the MCP Server and web client now
+  work with both the current Alpine-based images and the older UBI ones,
+  so the web client no longer waits forever for a server that never
+  reports healthy.
+- `examples/docker-compose.production.yml` now runs: it names the
+  published images, uses the service name the web client proxies to,
+  publishes the web client's port, mounts the configuration where the
+  server reads it, and passes the connection settings through the
+  `PGEDGE_DB_*` variables the server reads.
 
 ## [1.2.0] - 2026-12-01
 

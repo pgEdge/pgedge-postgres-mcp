@@ -61,6 +61,11 @@ GRANT USAGE ON SCHEMA public TO mcp_readonly;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO mcp_readonly;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO mcp_readonly;
 
+-- Stop the user creating large objects, which outlive a read-only
+-- transaction (this affects every role without its own grant)
+REVOKE EXECUTE ON FUNCTION lo_create(oid), lo_creat(integer),
+    lo_from_bytea(oid, bytea), lo_put(oid, bigint, bytea) FROM PUBLIC;
+
 -- For configuration viewing (optional)
 GRANT pg_read_all_settings TO mcp_readonly;
 ```

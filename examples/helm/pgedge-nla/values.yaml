@@ -36,12 +36,14 @@ server:
     trustedProxies: []
 
   # PostgreSQL connection; the password comes from secrets.postgresPassword.
+  # Connect as a role that can only read the data the server needs, never as
+  # a superuser; the chart's README shows how to create the app role.
   database:
     name: default
     host: postgres-postgresql
     port: 5432
-    database: postgres
-    user: postgres
+    database: app
+    user: app
     sslmode: prefer
     allowWrites: false
 
@@ -185,7 +187,7 @@ networkPolicy:
 
 # Secrets
 secrets:
-  # PostgreSQL password (required)
+  # Password of the app role the server connects as (required)
   postgresPassword: ""
 
   # LLM API keys

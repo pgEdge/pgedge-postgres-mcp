@@ -12,16 +12,28 @@ services:
     image: postgres:17-alpine
     container_name: pgedge-postgres
     environment:
+      # Superuser for administration; the MCP Server does not use it
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      # The database is owned by the postgres superuser, not by app
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+      # Password for the read-only "app" role the MCP Server connects as
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      # Optional schema and data, loaded as the postgres superuser before
+      # the app role is created
+      - ./init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro
+    configs:
+      - source: create-app-role
+        target: /docker-entrypoint-initdb.d/02-create-app-role.sh
+        mode: 0755
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      # Check over TCP, which the server only accepts once initialisation
+      # (including creating the app role) has finished
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -39,12 +51,14 @@ services:
 
   # MCP Server
   # Image variants:
-  #   - ghcr.io/pgedge/mcp-server:latest         Base image (~50MB, no KB)
-  #   - ghcr.io/pgedge/mcp-server:latest-with-kb Image with KB (~300-500MB)
+  #   - ghcr.io/pgedge/postgres-mcp:latest         Base image (~50MB, no KB)
+  #   - ghcr.io/pgedge/postgres-mcp:latest-with-kb Image with KB (~300-500MB)
+  # The nla-web image's nginx proxies to this service by the name
+  # postgres-mcp, so keep that name.
   # Use the -with-kb variant for built-in knowledgebase, or use the base image
   # and mount your own KB via volume (see volumes section below).
-  pgedge-postgres-mcp:
-    image: ghcr.io/pgedge/mcp-server:${VERSION:-latest-with-kb}
+  postgres-mcp:
+    image: ghcr.io/pgedge/postgres-mcp:${VERSION:-latest-with-kb}
     container_name: pgedge-postgres-mcp
     depends_on:
       postgres:
@@ -52,14 +66,22 @@ services:
     environment:
       # HTTP mode (required for web client and API access)
       PGEDGE_HTTP_ENABLED: "true"
-      PGEDGE_POSTGRES_CONNECTION_STRING: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-postgres}?sslmode=disable
+      # Database connection, as a role that can only read the data
+      PGEDGE_DB_HOST: postgres
+      PGEDGE_DB_PORT: 5432
+      PGEDGE_DB_NAME: ${POSTGRES_DB:-app}
+      PGEDGE_DB_USER: app
+      PGEDGE_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+      PGEDGE_DB_SSLMODE: disable
       PGEDGE_MCP_LOG_LEVEL: ${LOG_LEVEL:-info}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       # Data directory for conversation history, preferences, and auth files
       PGEDGE_DATA_DIR: /var/lib/pgedge/mcp-server
     volumes:
-      - ./config/mcp-server.yaml:/etc/pgedge/mcp-server.yaml:ro
+      # Uncomment to supply a configuration file; the server reads it from
+      # this path when it exists:
+      # - ./config/postgres-mcp.yaml:/etc/pgedge/postgres-mcp.yaml:ro
       # Uncomment the following line to use a custom KB with the base image
       # instead of using the -with-kb image variant:
       # - ./kb/kb.db:/usr/share/pgedge/nla-kb/kb.db:ro
@@ -73,7 +95,7 @@ services:
     ports:
       - "${SERVER_PORT:-8080}:8080"
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health || curl -fsS -o /dev/null http://127.0.0.1:8080/health"]
       interval: 30s
       timeout: 3s
       retries: 3
@@ -99,12 +121,12 @@ services:
     image: ghcr.io/pgedge/nla-web:${VERSION:-latest}
     container_name: pgedge-nla-web
     depends_on:
-      pgedge-postgres-mcp:
+      postgres-mcp:
         condition: service_healthy
     ports:
-      - "${WEB_PORT:-80}:80"
+      - "${WEB_PORT:-80}:8081"
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost/"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081/health || curl -fsS -o /dev/null http://127.0.0.1:8081/health"]
       interval: 30s
       timeout: 3s
       retries: 3
@@ -136,3 +158,29 @@ volumes:
 networks:
   pgedge-network:
     driver: bridge
+
+configs:
+  create-app-role:
+    content: |-
+      #!/usr/bin/env bash
+      set -e
+      # The MCP Server connects as "app", a role that can read the tables in
+      # the public schema but owns nothing and cannot change anything. If you
+      # enable allow_writes, grant it write privileges on specific tables only.
+      echo "Creating the read-only app role..."
+      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" <<'EOSQL'
+      \getenv app_password APP_DB_PASSWORD
+      CREATE ROLE app LOGIN PASSWORD :'app_password'
+          NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+      REVOKE ALL ON DATABASE :"DBNAME" FROM PUBLIC;
+      GRANT CONNECT ON DATABASE :"DBNAME" TO app;
+      REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+      REVOKE EXECUTE ON FUNCTION lo_create(oid), lo_creat(integer),
+          lo_from_bytea(oid, bytea), lo_put(oid, bigint, bytea) FROM PUBLIC;
+      GRANT USAGE ON SCHEMA public TO app;
+      GRANT SELECT ON ALL TABLES IN SCHEMA public TO app;
+      GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO app;
+      ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO app;
+      ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO app;
+      EOSQL
+      echo "Read-only app role created"

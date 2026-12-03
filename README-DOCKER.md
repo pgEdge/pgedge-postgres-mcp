@@ -261,13 +261,13 @@ cp examples/.env.example .env
 # Edit .env with your values
 
 # Start production stack
-docker-compose -f examples/docker-compose.production.yml up -d
+docker-compose --env-file .env -f examples/docker-compose.production.yml up -d
 
 # View logs
-docker-compose -f examples/docker-compose.production.yml logs -f
+docker-compose --env-file .env -f examples/docker-compose.production.yml logs -f
 
 # Stop stack
-docker-compose -f examples/docker-compose.production.yml down
+docker-compose --env-file .env -f examples/docker-compose.production.yml down
 ```
 
 **Required Environment Variables:**
@@ -275,8 +275,70 @@ docker-compose -f examples/docker-compose.production.yml down
 See [examples/.env.example](examples/.env.example) for all configuration
 options. At minimum, you need:
 
-- `POSTGRES_PASSWORD` - PostgreSQL password
+- `POSTGRES_PASSWORD` - Password for the `postgres` superuser, which
+  administers the database
+- `APP_DB_PASSWORD` - Password for the read-only `app` role that the MCP
+  Server connects as
 - `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` - LLM provider API key
+
+**Upgrading an Existing Deployment:**
+
+Earlier versions of this example connected the MCP Server as the `postgres`
+superuser. PostgreSQL runs the scripts that create the `app` role and
+database only when it initialises an empty data directory, so an existing
+`postgres-data` volume has neither, and the server fails with
+`role "app" does not exist`. Set `APP_DB_PASSWORD` (and `POSTGRES_DB`, if
+your data lives in a database other than `app`) in `.env`, start only the
+database, and run the following SQL once as the superuser. It is safe to
+run again; it creates the database and role only if they are missing.
+
+```bash
+compose() {
+    docker-compose --env-file .env -f examples/docker-compose.production.yml "$@"
+}
+compose up -d postgres
+# Wait until PostgreSQL accepts connections
+until compose exec -T postgres pg_isready -h 127.0.0.1 -q; do sleep 1; done
+compose exec -T postgres \
+    psql -v ON_ERROR_STOP=1 -U postgres -d postgres <<'EOSQL'
+\getenv dbname POSTGRES_DB
+\getenv app_password APP_DB_PASSWORD
+SELECT format('CREATE DATABASE %I', :'dbname')
+    WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'dbname') \gexec
+SELECT format('CREATE ROLE app LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB '
+              'NOCREATEROLE NOREPLICATION NOBYPASSRLS', :'app_password')
+    WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'app') \gexec
+-- Bring an app role that already existed into line
+ALTER ROLE app PASSWORD :'app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE
+    NOREPLICATION NOBYPASSRLS;
+\connect :dbname
+REVOKE ALL ON DATABASE :"dbname" FROM PUBLIC;
+GRANT CONNECT ON DATABASE :"dbname" TO app;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION lo_create(oid), lo_creat(integer),
+    lo_from_bytea(oid, bytea), lo_put(oid, bigint, bytea) FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO app;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO app;
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO app;
+EOSQL
+compose up -d --remove-orphans
+```
+
+Grant `USAGE` and `SELECT` in the same way on any other schema the MCP
+Server should read.
+
+The SQL sets the password of an existing `app` role to `APP_DB_PASSWORD`. It
+does not remove table ownership, write grants or role memberships that role
+already has, so use it only if it was created for the MCP Server. The SQL also
+revokes `CONNECT` on the database from `PUBLIC`; grant `CONNECT` explicitly to
+any other non-superuser role that connects to it, such as a monitoring role.
+
+If the SQL reports an error, fix the cause and run it again before starting the
+remaining services. The `--remove-orphans` option removes the container of the
+server service from earlier versions of this example, which was named
+`pgedge-postgres-mcp` and still holds that container name.
 
 ---
 
