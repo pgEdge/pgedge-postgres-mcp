@@ -457,14 +457,14 @@ func isWhereWordByte(c byte) bool {
 // residue other than an unqualified call to one of whereAllowedFunctions.
 //
 // Every opening parenthesis is examined. One that follows a word or a quoted
-// identifier is a call, with three exceptions: the word is one of
+// identifier is a call, with four exceptions: the word is one of
 // parenKeywords, which introduce a parenthesised expression rather than
-// call anything, or a keyword that isWhereKeywordSyntax or
+// call anything; the word is a keyword that isWhereKeywordSyntax or
 // isWherePatternOperator shows is not a call where it stands, such as
 // "TIMESTAMP(0)" or "AT TIME ZONE ("; the parenthesis holds a type
 // modifier, as in "::varchar(10)" or "CAST(x AS numeric(10, 2))",
-// recognised by the name following "::" or AS; or the word is an allowed function written without
-// a schema. A quoted name is never accepted outside a type, because
+// recognised by the name following "::" or AS; or the word is an allowed
+// function written without a schema. A quoted name is never accepted outside a type, because
 // "\"table_to_xml\"(...)" is as much a call as the unquoted form, and a
 // qualified name never is either, so "pg_catalog.lower(...)" and
 // "x.in(...)" are both refused.

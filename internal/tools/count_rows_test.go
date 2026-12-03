@@ -91,6 +91,10 @@ func TestValidateCountRowsWhereClause_AllowsSimplePredicates(t *testing.T) {
 		"created_at at/**/time zone (lower('UTC')) > '2026-01-01'",
 		"(start_at, end_at) OVERLAPS ('2026-01-01'::date, '2026-02-01'::date)",
 		"(start_at, end_at) overlaps ROW('2026-01-01'::date, '2026-02-01'::date)",
+		// OVERLAPS is accepted after any closing parenthesis, not only a
+		// row's: after a call such as lower(x), PostgreSQL rejects it as
+		// a syntax error, so nothing can be called there.
+		"lower(name) overlaps (start_at, end_at)",
 		// Columns named time and zone, which PostgreSQL allows unquoted,
 		// are still operands before LIKE.
 		"time LIKE ('12%') AND zone ILIKE ('utc')",
