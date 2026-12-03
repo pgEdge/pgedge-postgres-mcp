@@ -11,10 +11,13 @@
 package test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // countRowsResult is the shape of a count_rows tools/call response.
@@ -229,6 +232,22 @@ func TestCountRowsForcesStandardConformingStrings(t *testing.T) {
 	connString := os.Getenv("TEST_PGEDGE_POSTGRES_CONNECTION_STRING")
 	if connString == "" {
 		t.Skip("TEST_PGEDGE_POSTGRES_CONNECTION_STRING not set")
+	}
+	// PostgreSQL 19 refuses standard_conforming_strings=off, even at
+	// connection time, so there is no such connection to test.
+	conn, err := pgx.Connect(context.Background(), connString)
+	if err != nil {
+		t.Fatalf("failed to connect to database: %v", err)
+	}
+	var serverMajor int
+	err = conn.QueryRow(context.Background(),
+		"SELECT current_setting('server_version_num')::int / 10000").Scan(&serverMajor)
+	_ = conn.Close(context.Background())
+	if err != nil {
+		t.Fatalf("failed to read the server version: %v", err)
+	}
+	if serverMajor >= 19 {
+		t.Skip("PostgreSQL 19 and later cannot turn standard_conforming_strings off")
 	}
 	t.Setenv("PGOPTIONS", "-c standard_conforming_strings=off")
 
