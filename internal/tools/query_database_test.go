@@ -11,7 +11,10 @@
 package tools
 
 import (
+	"fmt"
 	"math"
+	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -1110,39 +1113,109 @@ func TestHasMultipleStatements(t *testing.T) {
 // TestQueryDatabase_IgnoresInlineConnectionString guards GHSA-cjg3-xx5r-ffjf:
 // a connection string embedded in the query must never be opened, since
 // that path connected with the server's ambient credentials and bypassed
-// the database access controls. The targets point at a Unix socket
-// directory that does not exist, so any attempt to honour them fails fast.
+// the database access controls.
+//
+// The handler is driven against the live test database so that the query
+// genuinely reaches execution (issue #320). The inline target is the same
+// server with a unique application_name, which makes it reachable: had the
+// removed parsing come back, the handler would connect to it and run the
+// probe there. The probe returns upper(application_name) rather than the
+// setting itself because the response echoes the SQL, inline string and all,
+// so only the upper-cased form can show which connection ran the query.
 func TestQueryDatabase_IgnoresInlineConnectionString(t *testing.T) {
-	t.Parallel()
-
-	const inline = "postgres:///other_db?host=/nonexistent-ghsa-cjg3"
-	queries := []string{
-		"SELECT 1 at " + inline,
-		"SELECT 1 from " + inline,
-		"database " + inline + " SELECT 1",
-		"set default database to " + inline,
-		"switch to " + inline,
+	connStr := os.Getenv("TEST_PGEDGE_POSTGRES_CONNECTION_STRING")
+	if connStr == "" {
+		t.Skip("TEST_PGEDGE_POSTGRES_CONNECTION_STRING not set, skipping live database test")
 	}
 
-	for _, q := range queries {
-		q := q
-		t.Run(q, func(t *testing.T) {
+	u, err := url.Parse(connStr)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
+		t.Fatalf("TEST_PGEDGE_POSTGRES_CONNECTION_STRING must be a postgres:// URL")
+	}
+	// Both connections get their own unique, nonempty application_name,
+	// so neither result can be empty or appear anywhere else in the
+	// response by chance.
+	runID := fmt.Sprintf("%d_%d", os.Getpid(), time.Now().UnixNano())
+	withAppName := func(name string) string {
+		v := *u
+		q := v.Query()
+		q.Set("application_name", name)
+		v.RawQuery = q.Encode()
+		return v.String()
+	}
+	defaultMarker := "ghsa_cjg3_default_" + runID
+	inlineMarker := "ghsa_cjg3_inline_" + runID
+	defaultConnStr := withAppName(defaultMarker)
+	inline := withAppName(inlineMarker)
+	defaultResult := strings.ToUpper(defaultMarker)
+	inlineResult := strings.ToUpper(inlineMarker)
+
+	dbClient := database.NewClientWithConnectionString(defaultConnStr, nil)
+	t.Cleanup(dbClient.Close)
+	if err := dbClient.ConnectTo(defaultConnStr); err != nil {
+		t.Fatalf("failed to connect to the test database: %v", err)
+	}
+
+	// Each query below was routed to the inline target by the removed
+	// parser. Where the inline string sits in a comment the statement is
+	// valid SQL with or without it, so it must run and return the default
+	// connection's result. The "database ..." prefix form cannot be
+	// written that way, so it must reach PostgreSQL and fail there.
+	const probe = "SELECT upper(current_setting('application_name')) AS app"
+	tests := []struct {
+		name    string
+		query   string
+		wantRun bool
+	}{
+		{"at", probe + " /* at " + inline + " */", true},
+		{"from", probe + " /* from " + inline + " */", true},
+		{"set default", probe + " /* set default database to " + inline + " */", true},
+		{"switch to", probe + " /* switch to " + inline + " */", true},
+		{"database prefix", "database " + inline + " " + probe, false},
+	}
+
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			dbClient := database.NewClient(nil)
-			defer dbClient.Close()
+			// In the prefix form the inline string is code rather than a
+			// comment, so a URL that trips the read-only guard (a password
+			// containing ';', for example) would be rejected before reaching
+			// PostgreSQL, and the rejection logged with the full statement,
+			// credentials included.
+			if !tt.wantRun && validateReadOnlyQuery(tt.query) != nil {
+				t.Skip("the test connection string trips the read-only guard")
+			}
 
-			resp, err := QueryDatabaseTool(dbClient).Handler(map[string]any{"query": q})
+			resp, err := QueryDatabaseTool(dbClient).Handler(map[string]any{"query": tt.query})
 			if err != nil {
 				t.Fatalf("handler returned error: %v", err)
 			}
+			var sb strings.Builder
+			for _, c := range resp.Content {
+				sb.WriteString(c.Text)
+			}
+			text := sb.String()
+			// Never print the inline string: it carries the test
+			// database's credentials.
+			redacted := strings.ReplaceAll(text, inline, "<inline>")
+
 			if dbClient.GetPoolFor(inline) != nil {
 				t.Fatalf("a pool was opened for the inline connection string")
 			}
-			for _, c := range resp.Content {
-				if strings.Contains(c.Text, "nonexistent-ghsa-cjg3") {
-					t.Fatalf("response refers to the inline target: %q", c.Text)
+			if strings.Contains(text, inlineResult) {
+				t.Fatalf("query ran on the inline target: %q", redacted)
+			}
+			if tt.wantRun {
+				if resp.IsError {
+					t.Fatalf("query failed: %q", redacted)
 				}
+				if !strings.Contains(text, defaultResult) {
+					t.Fatalf("query did not run on the default connection: %q", redacted)
+				}
+			} else if !resp.IsError || !strings.Contains(text, "Error executing query") {
+				t.Fatalf("query did not reach PostgreSQL: %q", redacted)
 			}
 		})
 	}
