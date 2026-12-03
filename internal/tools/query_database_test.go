@@ -327,82 +327,87 @@ func TestQueryTypeDetection(t *testing.T) {
 	}
 }
 
-// TestStripTrailingSemicolons verifies that trailing semicolons are
-// stripped before LIMIT/OFFSET are appended, preventing syntax errors
-// like "SELECT 1; LIMIT 101". See GitHub issue #110.
-func TestStripTrailingSemicolons(t *testing.T) {
+// TestApplyRowLimit verifies the text appended to enforce the row limit.
+// Every clause, and the row-cap wrapper's closing parenthesis, must start on
+// a new line, because PostgreSQL ends a "--" comment there; appended to the
+// same line, a trailing comment in the caller's query swallowed the LIMIT
+// and every row was fetched (GHSA-g9qg-3xh4-q98g).
+func TestApplyRowLimit(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
-		name     string
-		input    string
-		expected string
+		name              string
+		query             string
+		limit             int
+		offset            int
+		hasExistingLimit  bool
+		hasExistingOffset bool
+		want              string
+		wantRowCap        bool
 	}{
 		{
-			name:     "no semicolon",
-			input:    "SELECT 1",
-			expected: "SELECT 1",
+			name:  "limit appended on a new line",
+			query: "SELECT * FROM t",
+			limit: 100,
+			want:  "SELECT * FROM t\nLIMIT 101",
 		},
 		{
-			name:     "single trailing semicolon",
-			input:    "SELECT 1;",
-			expected: "SELECT 1",
+			name:  "trailing line comment cannot swallow the limit",
+			query: "SELECT * FROM t -- x",
+			limit: 100,
+			want:  "SELECT * FROM t -- x\nLIMIT 101",
 		},
 		{
-			name:     "semicolon with trailing space",
-			input:    "SELECT 1; ",
-			expected: "SELECT 1",
+			name:   "trailing line comment cannot swallow the offset",
+			query:  "SELECT * FROM t -- x",
+			limit:  100,
+			offset: 20,
+			want:   "SELECT * FROM t -- x\nLIMIT 101\nOFFSET 20",
 		},
 		{
-			name:     "multiple trailing semicolons",
-			input:    "SELECT 1;;;",
-			expected: "SELECT 1",
+			name:              "existing offset left alone",
+			query:             "SELECT * FROM t OFFSET 5",
+			limit:             10,
+			offset:            20,
+			hasExistingOffset: true,
+			want:              "SELECT * FROM t OFFSET 5\nLIMIT 11",
 		},
 		{
-			name:     "leading and trailing whitespace",
-			input:    "  SELECT 1;  ",
-			expected: "  SELECT 1",
+			name:             "existing limit wrapped with the row cap",
+			query:            "SELECT * FROM t LIMIT 5000",
+			limit:            100,
+			hasExistingLimit: true,
+			want:             "SELECT * FROM (\nSELECT * FROM t LIMIT 5000\n) AS pgedge_mcp_row_cap\nLIMIT 1001",
+			wantRowCap:       true,
 		},
 		{
-			name:     "interleaved trailing semicolons and spaces",
-			input:    "SELECT 1; ;",
-			expected: "SELECT 1",
+			name:             "trailing comment cannot hide the row cap's closing parenthesis",
+			query:            "SELECT 1 LIMIT 1) s, t --",
+			limit:            100,
+			hasExistingLimit: true,
+			want:             "SELECT * FROM (\nSELECT 1 LIMIT 1) s, t --\n) AS pgedge_mcp_row_cap\nLIMIT 1001",
+			wantRowCap:       true,
 		},
 		{
-			name:     "semicolons and spaces only",
-			input:    " ; ;;  ",
-			expected: "",
-		},
-		{
-			name:     "empty string",
-			input:    "",
-			expected: "",
-		},
-		{
-			name:     "whitespace only",
-			input:    "   ",
-			expected: "",
-		},
-		{
-			name:     "trailing semicolon after string literal",
-			input:    "SELECT '1;2';",
-			expected: "SELECT '1;2'",
-		},
-		{
-			name:     "tabs and newlines",
-			input:    "SELECT 1;\n\t",
-			expected: "SELECT 1",
-		},
-		{
-			name:     "semicolon in middle preserved",
-			input:    "SELECT '1;2'",
-			expected: "SELECT '1;2'",
+			name:             "row cap with offset",
+			query:            "SELECT * FROM t LIMIT 5000 -- x",
+			limit:            100,
+			offset:           7,
+			hasExistingLimit: true,
+			want:             "SELECT * FROM (\nSELECT * FROM t LIMIT 5000 -- x\n) AS pgedge_mcp_row_cap\nLIMIT 1001\nOFFSET 7",
+			wantRowCap:       true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := stripTrailingSemicolons(tt.input)
-			if result != tt.expected {
-				t.Errorf("got %q, want %q", result, tt.expected)
+			t.Parallel()
+			got, rowCap := applyRowLimit(tt.query, tt.limit, tt.offset, tt.hasExistingLimit, tt.hasExistingOffset)
+			if got != tt.want {
+				t.Errorf("query = %q, want %q", got, tt.want)
+			}
+			if rowCap != tt.wantRowCap {
+				t.Errorf("rowCapApplied = %v, want %v", rowCap, tt.wantRowCap)
 			}
 		})
 	}

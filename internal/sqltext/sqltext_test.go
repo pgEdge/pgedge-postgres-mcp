@@ -242,3 +242,156 @@ func TestIsSpace(t *testing.T) {
 		}
 	}
 }
+
+// TestTrimTrailingNoise verifies that trailing semicolons, whitespace and
+// comments are stripped before LIMIT/OFFSET are appended, preventing syntax
+// errors like "SELECT 1; LIMIT 101" (GitHub issue #110) and keeping
+// "SELECT 1; -- x" a single statement once a clause is appended on a new
+// line (GHSA-g9qg-3xh4-q98g).
+func TestTrimTrailingNoise(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "no semicolon",
+			input:    "SELECT 1",
+			expected: "SELECT 1",
+		},
+		{
+			name:     "single trailing semicolon",
+			input:    "SELECT 1;",
+			expected: "SELECT 1",
+		},
+		{
+			name:     "semicolon with trailing space",
+			input:    "SELECT 1; ",
+			expected: "SELECT 1",
+		},
+		{
+			name:     "multiple trailing semicolons",
+			input:    "SELECT 1;;;",
+			expected: "SELECT 1",
+		},
+		{
+			name:     "leading and trailing whitespace",
+			input:    "  SELECT 1;  ",
+			expected: "  SELECT 1",
+		},
+		{
+			name:     "interleaved trailing semicolons and spaces",
+			input:    "SELECT 1; ;",
+			expected: "SELECT 1",
+		},
+		{
+			name:     "semicolons and spaces only",
+			input:    " ; ;;  ",
+			expected: "",
+		},
+		{
+			name:     "empty string",
+			input:    "",
+			expected: "",
+		},
+		{
+			name:     "whitespace only",
+			input:    "   ",
+			expected: "",
+		},
+		{
+			name:     "trailing semicolon after string literal",
+			input:    "SELECT '1;2';",
+			expected: "SELECT '1;2'",
+		},
+		{
+			name:     "tabs and newlines",
+			input:    "SELECT 1;\n\t",
+			expected: "SELECT 1",
+		},
+		{
+			name:     "semicolon in middle preserved",
+			input:    "SELECT '1;2'",
+			expected: "SELECT '1;2'",
+		},
+		{
+			name:     "trailing line comment",
+			input:    "SELECT * FROM t -- x",
+			expected: "SELECT * FROM t",
+		},
+		{
+			name:     "semicolon before trailing line comment",
+			input:    "SELECT * FROM t; -- x",
+			expected: "SELECT * FROM t",
+		},
+		{
+			name:     "line comment ended by carriage return",
+			input:    "SELECT 1 -- x\r;\r-- y",
+			expected: "SELECT 1",
+		},
+		{
+			name:     "closed block comments and semicolons interleaved",
+			input:    "SELECT 1 /* a */; /* b /* nested */ c */ ;\n",
+			expected: "SELECT 1",
+		},
+		{
+			name:     "comment in the middle preserved",
+			input:    "SELECT 1 -- x\n+ 2;",
+			expected: "SELECT 1 -- x\n+ 2",
+		},
+		{
+			name:     "comment only",
+			input:    "-- nothing here",
+			expected: "",
+		},
+		{
+			name:     "comment marker inside a literal preserved",
+			input:    "SELECT '-- x'",
+			expected: "SELECT '-- x'",
+		},
+		{
+			name:     "comment marker inside a quoted identifier preserved",
+			input:    `SELECT 1 AS "/* x */"; -- y`,
+			expected: `SELECT 1 AS "/* x */"`,
+		},
+		{
+			name:     "comment marker inside a dollar quote preserved",
+			input:    "SELECT $$ -- x $$;",
+			expected: "SELECT $$ -- x $$",
+		},
+		{
+			name:     "comment marker inside an escape string preserved",
+			input:    `SELECT E'\' -- x'`,
+			expected: `SELECT E'\' -- x'`,
+		},
+		{
+			name:     "unterminated block comment kept for the server to reject",
+			input:    "SELECT 1 /* x",
+			expected: "SELECT 1 /* x",
+		},
+		{
+			name:     "unterminated nested block comment kept",
+			input:    "SELECT 1 /* /* x */",
+			expected: "SELECT 1 /* /* x */",
+		},
+		{
+			name:     "unterminated literal kept",
+			input:    "SELECT 'x -- y",
+			expected: "SELECT 'x -- y",
+		},
+		{
+			name:     "unterminated dollar quote is ordinary text",
+			input:    "SELECT $$x -- y",
+			expected: "SELECT $$x",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := TrimTrailingNoise(tt.input)
+			if result != tt.expected {
+				t.Errorf("got %q, want %q", result, tt.expected)
+			}
+		})
+	}
+}

@@ -16,7 +16,6 @@ import (
 	"math"
 	"regexp"
 	"strings"
-	"unicode"
 
 	"github.com/jackc/pgx/v5"
 
@@ -26,12 +25,44 @@ import (
 	"pgedge-postgres-mcp/internal/sqltext"
 )
 
-// stripTrailingSemicolons removes trailing semicolons and whitespace from
-// a SQL query so that LIMIT/OFFSET clauses can be safely appended.
-func stripTrailingSemicolons(query string) string {
-	return strings.TrimRightFunc(query, func(r rune) bool {
-		return r == ';' || unicode.IsSpace(r)
-	})
+// applyRowLimit returns a SELECT statement rewritten so that it cannot return
+// more than limit+1 rows (or maxRowLimit+1 when the caller wrote their own
+// LIMIT), with the caller's offset applied, and reports whether the
+// statement had to be wrapped to enforce maxRowLimit.
+//
+// Every piece of text added after the caller's statement starts on a new
+// line. PostgreSQL ends a "--" comment at a line feed or carriage return, so
+// a statement ending in one, such as "SELECT * FROM t -- x", can no longer
+// turn the appended LIMIT into part of the comment and fetch every row
+// (GHSA-g9qg-3xh4-q98g). The same applies to the closing parenthesis of the
+// row-cap wrapper, which a trailing comment could otherwise hide whilst the
+// caller closed the subquery early themselves. No other construct can absorb
+// the appended text: it contains no quote, dollar sign or comment
+// terminator, so a statement left inside an unterminated block comment,
+// literal or dollar quote stays unterminated and PostgreSQL rejects it.
+func applyRowLimit(sqlQuery string, limit, offset int, hasExistingLimit, hasExistingOffset bool) (string, bool) {
+	rowCapApplied := false
+
+	// An inline LIMIT the caller wrote themselves is honoured verbatim and
+	// was previously the one path with no enforced ceiling at all (issue
+	// #273): a query ending "LIMIT 30000" bypasses the "limit" argument
+	// entirely. Wrap the whole statement so the cap holds regardless of
+	// where the LIMIT clause came from; the inner LIMIT still narrows the
+	// result as written, it just can no longer widen it past maxRowLimit.
+	if hasExistingLimit {
+		sqlQuery = fmt.Sprintf("SELECT * FROM (\n%s\n) AS pgedge_mcp_row_cap\nLIMIT %d", sqlQuery, maxRowLimit+1)
+		rowCapApplied = true
+	}
+
+	// Fetch limit+1 to detect whether more rows exist.
+	if limit > 0 && !hasExistingLimit {
+		sqlQuery = fmt.Sprintf("%s\nLIMIT %d", sqlQuery, limit+1)
+	}
+	if offset > 0 && !hasExistingOffset {
+		sqlQuery = fmt.Sprintf("%s\nOFFSET %d", sqlQuery, offset)
+	}
+
+	return sqlQuery, rowCapApplied
 }
 
 // defaultRowLimit, minRowLimit and maxRowLimit mirror the bounds the
@@ -399,9 +430,11 @@ To avoid rate limits (30,000 input tokens/minute):
 				}
 			}
 
-			// Strip trailing semicolons and whitespace to avoid syntax
-			// errors when appending LIMIT/OFFSET.
-			sqlQuery = stripTrailingSemicolons(sqlQuery)
+			// Strip trailing semicolons, whitespace and comments so that
+			// appending LIMIT/OFFSET causes no syntax error, and so that
+			// "SELECT ...; -- note" stays a single statement once they are
+			// added on a new line.
+			sqlQuery = sqltext.TrimTrailingNoise(sqlQuery)
 			if sqlQuery == "" {
 				return mcp.NewToolError("Query is empty")
 			}
@@ -450,28 +483,15 @@ To avoid rate limits (30,000 input tokens/minute):
 			// rather than on what the server turned out to return.
 			truncationDetectable := isSelectQuery
 
-			// An inline LIMIT the caller wrote themselves is honoured
-			// verbatim and was previously the one path with no enforced
-			// ceiling at all (issue #273): a query ending "LIMIT 30000"
-			// bypasses the "limit" argument entirely. Wrap the whole
-			// statement so the cap holds regardless of where the LIMIT
-			// clause came from; the inner LIMIT still narrows the result as
-			// written, it just can no longer widen it past maxRowLimit.
+			// Only SELECT-type statements take LIMIT/OFFSET; DDL and DML
+			// do not.
 			rowCapApplied := false
 			effectiveLimit := limit
-			if isSelectQuery && hasExistingLimit {
-				sqlQuery = fmt.Sprintf("SELECT * FROM (%s) AS pgedge_mcp_row_cap LIMIT %d", sqlQuery, maxRowLimit+1)
-				rowCapApplied = true
-				effectiveLimit = maxRowLimit
-			}
-
-			// Only inject LIMIT/OFFSET for SELECT queries that don't already have them
-			// Fetch limit+1 to detect if more rows exist
-			if isSelectQuery && limit > 0 && !hasExistingLimit {
-				sqlQuery = fmt.Sprintf("%s LIMIT %d", sqlQuery, limit+1)
-			}
-			if isSelectQuery && offset > 0 && !hasExistingOffset {
-				sqlQuery = fmt.Sprintf("%s OFFSET %d", sqlQuery, offset)
+			if isSelectQuery {
+				sqlQuery, rowCapApplied = applyRowLimit(sqlQuery, limit, offset, hasExistingLimit, hasExistingOffset)
+				if rowCapApplied {
+					effectiveLimit = maxRowLimit
+				}
 			}
 
 			// Execute the SQL query on the appropriate connection in a read-only transaction
