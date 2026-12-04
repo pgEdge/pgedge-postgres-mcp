@@ -144,6 +144,12 @@ jobs:
 
             - name: Build and push KB image
               uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+              # dnf.pgedge.com requires a client certificate for the "package"
+              # source. It reaches the build as BuildKit secrets, which are
+              # mounted for one RUN step and never stored in a layer or cache.
+              env:
+                  PGEDGE_REPO_CLIENT_CRT: ${{ secrets.PGEDGE_REPO_CLIENT_CRT }}
+                  PGEDGE_REPO_CLIENT_KEY: ${{ secrets.PGEDGE_REPO_CLIENT_KEY }}
               with:
                   context: .
                   file: Dockerfile.server
@@ -153,6 +159,9 @@ jobs:
                   build-args: |
                       KB_SOURCE=${{ steps.kb-source.outputs.url }}
                       CACHE_DATE=${{ github.run_id }}
+                  secret-envs: |
+                      repo_client_crt=PGEDGE_REPO_CLIENT_CRT
+                      repo_client_key=PGEDGE_REPO_CLIENT_KEY
                   cache-from: type=gha
                   cache-to: type=gha,mode=max
                   platforms: linux/amd64,linux/arm64

@@ -37,12 +37,27 @@ RUN mkdir -p /usr/share/pgedge/nla-kb
 #                                   /usr/share/pgedge/pgedge-ai-kb/kb.db) and
 #                                   move it to where the server reads it.
 #   * KB_SOURCE=http(s)://.../kb.db -> download the kb.db directly (override).
-RUN if [ "${KB_SOURCE}" = "package" ]; then \
+#
+# dnf.pgedge.com requires a client certificate (mutual TLS), so "package"
+# needs the certificate chain and key as the build secrets repo_client_crt
+# and repo_client_key. They are only ever read from the secret mounts and
+# never copied into a layer, since this stage's layers are cached.
+RUN --mount=type=secret,id=repo_client_crt \
+    --mount=type=secret,id=repo_client_key \
+    if [ "${KB_SOURCE}" = "package" ]; then \
+        crt=/run/secrets/repo_client_crt && key=/run/secrets/repo_client_key && \
+        if [ ! -s "$crt" ] || [ ! -s "$key" ]; then \
+            echo "ERROR: KB_SOURCE=package needs the dnf.pgedge.com client certificate and key as the build secrets repo_client_crt and repo_client_key" >&2; \
+            exit 1; \
+        fi && \
         echo "Installing pgedge-ai-kb package from the pgEdge repo..." && \
-        rpm --import https://dnf.pgedge.com/keys/pgedge-rsa.pub && \
-        printf '[pgedge-noarch]\nname=pgEdge RPM Repository (noarch)\nbaseurl=https://dnf.pgedge.com/release/9/RPMS/noarch/\nenabled=1\ngpgcheck=1\npriority=1\ngpgkey=https://dnf.pgedge.com/keys/pgedge-rsa.pub\n' > /etc/yum.repos.d/pgedge.repo && \
+        curl -fsSL --cert "$crt" --key "$key" -o /tmp/pgedge-rsa.pub \
+            https://dnf.pgedge.com/keys/pgedge-rsa.pub && \
+        rpm --import /tmp/pgedge-rsa.pub && \
+        printf '[pgedge-noarch]\nname=pgEdge RPM Repository (noarch)\nbaseurl=https://dnf.pgedge.com/release/9/RPMS/noarch/\nenabled=1\ngpgcheck=1\npriority=1\ngpgkey=file:///tmp/pgedge-rsa.pub\nsslclientcert=%s\nsslclientkey=%s\n' "$crt" "$key" > /etc/yum.repos.d/pgedge.repo && \
         microdnf install -y pgedge-ai-kb && \
         mv /usr/share/pgedge/pgedge-ai-kb/kb.db /usr/share/pgedge/nla-kb/kb.db && \
+        rm -f /tmp/pgedge-rsa.pub /etc/yum.repos.d/pgedge.repo && \
         echo "Knowledgebase installed from pgedge-ai-kb package"; \
     elif [ -n "${KB_SOURCE}" ] && echo "${KB_SOURCE}" | grep -qE '^https?://'; then \
         echo "Downloading knowledgebase from ${KB_SOURCE}..." && \
