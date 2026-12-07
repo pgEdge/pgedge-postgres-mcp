@@ -1,4 +1,4 @@
-.PHONY: all build build-server clean clean-server test test-server run install help lint lint-server vulncheck fmt format gofmt
+.PHONY: all build build-server clean clean-server test test-server test-integration run install help lint lint-server vulncheck fmt format gofmt
 
 # Binary names and directories
 SERVER_BINARY=pgedge-postgres-mcp
@@ -61,10 +61,18 @@ clean-server:
 # Run all tests
 test: test-server
 
-# Run server tests
+# Run unit tests for every package under cmd and internal. The test/
+# directory holds integration tests that need a database and a built
+# binary, so it has its own target. The root package only holds TestLint,
+# which make lint already covers.
 test-server:
 	@echo "Running server tests..."
-	$(GO) test -v ./internal/auth/... ./internal/authdb/... ./internal/config/... ./internal/database/... ./internal/definitions/... ./internal/httperror/... ./internal/logging/... ./internal/mcp/... ./internal/oauth/... ./internal/prompts/... ./internal/resources/... ./internal/search/... ./internal/sourceheader/... ./internal/sqltext/... ./internal/tools/... ./internal/tracing/... ./internal/tsv/... ./$(SERVER_CMD_DIR)/...
+	$(GO) test -v ./cmd/... ./internal/...
+
+# Run integration tests (requires TEST_PGEDGE_POSTGRES_CONNECTION_STRING)
+test-integration:
+	@echo "Running integration tests..."
+	$(GO) test -v ./test/...
 
 # Run with example environment
 run:
@@ -175,6 +183,7 @@ help:
 	@echo "Testing:"
 	@echo "  make test           - Run all tests"
 	@echo "  make test-server    - Run server tests only"
+	@echo "  make test-integration - Run integration tests (needs a database)"
 	@echo ""
 	@echo "Formatting:"
 	@echo "  make fmt            - Format Go code with go fmt"

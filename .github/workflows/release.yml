@@ -162,7 +162,7 @@ jobs:
 
             - name: Run Go unit tests
               run: |
-                  go test -v ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./internal/search/... ./internal/prompts/...
+                  go test -v ./cmd/... ./internal/...
 
             - name: Run GoReleaser (amd64 only)
               uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
@@ -214,7 +214,7 @@ jobs:
 
             - name: Run Go unit tests
               run: |
-                  go test -v ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./internal/search/... ./internal/prompts/...
+                  go test -v ./cmd/... ./internal/...
 
             - name: Run GoReleaser (arm64 only)
               uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0

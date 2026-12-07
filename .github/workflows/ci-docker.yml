@@ -155,7 +155,7 @@ jobs:
 
             - name: Test MCP server rejects unauthenticated requests
               run: |
-                  echo "Testing that tools/call without a token is rejected..."
+                  echo "Testing that tools/list without a token is rejected..."
                   status=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:8080/mcp/v1 \
                     -H "Content-Type: application/json" \
                     -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}')

@@ -141,8 +141,9 @@ services:
             - PGEDGE_TRACE_FILE=${PGEDGE_TRACE_FILE:-}
         volumes:
             # Persistent data volume for:
-            # - Authentication tokens (tokens.json)
-            # - User credentials (users.json)
+            # - Authentication tokens (tokens.json) and users (users.json),
+            #   written by the init script from INIT_TOKENS and INIT_USERS
+            # - The authentication database (auth.db), when OAuth is enabled
             - mcp-data:/app/data
         networks:
             - pgedge-network
