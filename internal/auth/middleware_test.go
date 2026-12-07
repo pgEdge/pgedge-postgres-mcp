@@ -26,7 +26,7 @@ func TestAuthMiddleware_Disabled(t *testing.T) {
 		Tokens: make(map[string]*Token),
 	}
 
-	middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true, PasswordLogin: true}}, false)
+	middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true}}, false)
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -53,7 +53,7 @@ func TestAuthMiddleware_HealthCheck(t *testing.T) {
 		Tokens: make(map[string]*Token),
 	}
 
-	middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true, PasswordLogin: true}}, true)
+	middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true}}, true)
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -80,7 +80,7 @@ func TestAuthMiddleware_MissingAuthHeader(t *testing.T) {
 		Tokens: make(map[string]*Token),
 	}
 
-	middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true, PasswordLogin: true}}, true)
+	middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true}}, true)
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("Handler should not be called for missing auth header")
@@ -121,7 +121,7 @@ func TestAuthMiddleware_MalformedAuthHeader(t *testing.T) {
 				Tokens: make(map[string]*Token),
 			}
 
-			middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true, PasswordLogin: true}}, true)
+			middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true}}, true)
 
 			handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				t.Error("Handler should not be called for malformed auth header")
@@ -154,7 +154,7 @@ func TestAuthMiddleware_InvalidToken(t *testing.T) {
 		Tokens: make(map[string]*Token),
 	}
 
-	middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true, PasswordLogin: true}}, true)
+	middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true}}, true)
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("Handler should not be called for invalid token")
@@ -199,7 +199,7 @@ func TestAuthMiddleware_ValidToken(t *testing.T) {
 		},
 	}
 
-	middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true, PasswordLogin: true}}, true)
+	middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true}}, true)
 
 	var capturedContext context.Context
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -260,7 +260,7 @@ func TestAuthMiddleware_ExpiredToken(t *testing.T) {
 	// Wait for token to expire
 	time.Sleep(10 * time.Millisecond)
 
-	middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true, PasswordLogin: true}}, true)
+	middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true}}, true)
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("Handler should not be called for expired token")
@@ -337,7 +337,7 @@ func TestAuthMiddleware_NoInfoLeak(t *testing.T) {
 		},
 	}
 
-	middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true, PasswordLogin: true}}, true)
+	middleware := AuthMiddleware(&Validator{Tokens: tokenStore, Methods: Methods{APITokens: true}}, true)
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("Handler should not be called for token validation error")
@@ -373,7 +373,7 @@ func TestAuthMiddleware_NoInfoLeak(t *testing.T) {
 // TestMiddlewareOAuthTokenAccepted tests that a valid OAuth access token is
 // accepted and the OAuth subject is available as the session username.
 func TestMiddlewareOAuthTokenAccepted(t *testing.T) {
-	v, _, _ := newValidator(t)
+	v, _ := newValidator(t)
 	var gotUser string
 	h := AuthMiddleware(v, true)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { gotUser = GetUsernameFromContext(r.Context()) }))
 	req := httptest.NewRequest("POST", "/mcp/v1", strings.NewReader(`{}`))
@@ -389,7 +389,7 @@ func TestMiddlewareOAuthTokenAccepted(t *testing.T) {
 // response advertises the OAuth protected resource metadata endpoint only
 // when OAuth is enabled.
 func TestMiddleware401CarriesResourceMetadataWhenOAuthOn(t *testing.T) {
-	v, _, _ := newValidator(t)
+	v, _ := newValidator(t)
 	h := AuthMiddleware(v, true)(http.NotFoundHandler())
 	req := httptest.NewRequest("POST", "/mcp/v1", strings.NewReader(`{}`))
 	rec := httptest.NewRecorder()
@@ -409,7 +409,7 @@ func TestMiddleware401CarriesResourceMetadataWhenOAuthOn(t *testing.T) {
 // TestMiddlewareExtraPublicPaths tests that paths registered by main.go via
 // ExtraPublicPaths bypass authentication.
 func TestMiddlewareExtraPublicPaths(t *testing.T) {
-	v, _, _ := newValidator(t)
+	v, _ := newValidator(t)
 	v.ExtraPublicPaths = []string{"/oauth/token"}
 	h := AuthMiddleware(v, true)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
 	rec := httptest.NewRecorder()
@@ -419,16 +419,17 @@ func TestMiddlewareExtraPublicPaths(t *testing.T) {
 	}
 }
 
-// TestMiddlewareAuthenticateUserBypassFollowsToggle tests that the
-// authenticate_user bypass only applies when password login is enabled.
-func TestMiddlewareAuthenticateUserBypassFollowsToggle(t *testing.T) {
-	v, _, _ := newValidator(t)
-	v.Methods.PasswordLogin = false
+// TestMiddleware_AuthenticateUserNotExempt tests that a tools/call for the
+// removed authenticate_user tool gets no special treatment: without an
+// Authorization header it is refused like any other call.
+func TestMiddleware_AuthenticateUserNotExempt(t *testing.T) {
+	v, _ := newValidator(t)
 	h := AuthMiddleware(v, true)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
-	req := httptest.NewRequest("POST", "/mcp/v1", strings.NewReader(`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"authenticate_user"}}`))
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"authenticate_user","arguments":{}}}`
+	req := httptest.NewRequest("POST", "/mcp/v1", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != 401 {
-		t.Fatal("authenticate_user should not bypass auth when password login is disabled")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("authenticate_user without a token: status %d, want 401", rec.Code)
 	}
 }

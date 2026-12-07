@@ -11,10 +11,8 @@
 package auth
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 )
 
@@ -77,7 +75,7 @@ func GetUsernameFromContext(ctx context.Context) string {
 }
 
 // IsAPITokenFromContext checks if the request was authenticated via API token
-// Returns false if not set (e.g., session token or unauthenticated request)
+// Returns false if not set (e.g., an OAuth token or unauthenticated request)
 func IsAPITokenFromContext(ctx context.Context) bool {
 	if isAPIToken, ok := ctx.Value(IsAPITokenContextKey).(bool); ok {
 		return isAPIToken
@@ -111,8 +109,8 @@ func ExtractIPAddress(r *http.Request) string {
 	return (*ClientIPResolver)(nil).Resolve(r)
 }
 
-// AuthMiddleware creates an HTTP middleware that validates API tokens,
-// session tokens and OAuth access tokens through v, subject to the
+// AuthMiddleware creates an HTTP middleware that validates API tokens and
+// OAuth access tokens through v, subject to the
 // credential kinds v.Methods enables.
 func AuthMiddleware(v *Validator, enabled bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -129,13 +127,6 @@ func AuthMiddleware(v *Validator, enabled bool) func(http.Handler) http.Handler 
 					next.ServeHTTP(w, r)
 					return
 				}
-			}
-
-			// Check if this is an authenticate_user tool call (which should
-			// bypass auth, but only when password login is enabled)
-			if v.Methods.PasswordLogin && isAuthenticateUserCall(r) {
-				next.ServeHTTP(w, r)
-				return
 			}
 
 			unauthorized := func(message string) {
@@ -169,49 +160,4 @@ func AuthMiddleware(v *Validator, enabled bool) func(http.Handler) http.Handler 
 			next.ServeHTTP(w, r)
 		})
 	}
-}
-
-// isAuthenticateUserCall checks if the request is a tools/call for authenticate_user
-// This function reads and restores the request body
-func isAuthenticateUserCall(r *http.Request) bool {
-	// Defensive nil check for request
-	if r == nil {
-		return false
-	}
-
-	// Defensive nil check for request body
-	if r.Body == nil {
-		return false
-	}
-
-	// Read the body with a size limit to prevent memory exhaustion.
-	// The limit matches MaxRequestBodySize (10MB) from the HTTP server.
-	const maxBodySize = 10 * 1024 * 1024
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodySize+1))
-	if err != nil {
-		return false
-	}
-	defer func() {
-		// Restore the body for the next handler
-		r.Body = io.NopCloser(bytes.NewBuffer(body))
-	}()
-
-	// Parse as JSON-RPC request
-	var req struct {
-		Method string                 `json:"method"`
-		Params map[string]interface{} `json:"params"`
-	}
-
-	if err := json.Unmarshal(body, &req); err != nil {
-		return false
-	}
-
-	// Check if it's a tools/call for authenticate_user
-	if req.Method == "tools/call" {
-		if name, ok := req.Params["name"].(string); ok {
-			return name == "authenticate_user"
-		}
-	}
-
-	return false
 }

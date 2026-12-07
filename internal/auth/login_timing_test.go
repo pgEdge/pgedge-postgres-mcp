@@ -141,10 +141,6 @@ func TestVerifyCredentials_OneComparisonPerAttempt(t *testing.T) {
 		{"VerifyCredentials", func(s *UserStore, u, p string) error {
 			return s.VerifyCredentials(u, p, 2)
 		}},
-		{"AuthenticateUser", func(s *UserStore, u, p string) error {
-			_, _, err := s.AuthenticateUser(u, p, 2)
-			return err
-		}},
 	}
 
 	for _, ep := range entryPoints {

@@ -84,37 +84,6 @@ func TestVerifyPassword(t *testing.T) {
 	})
 }
 
-// TestGenerateSessionToken tests session token generation
-func TestGenerateSessionToken(t *testing.T) {
-	t.Run("generates unique tokens", func(t *testing.T) {
-		token1, err := GenerateSessionToken()
-		if err != nil {
-			t.Fatalf("GenerateSessionToken failed: %v", err)
-		}
-
-		token2, err := GenerateSessionToken()
-		if err != nil {
-			t.Fatalf("GenerateSessionToken failed: %v", err)
-		}
-
-		if token1 == token2 {
-			t.Error("Expected different tokens")
-		}
-	})
-
-	t.Run("generates tokens of sufficient length", func(t *testing.T) {
-		token, err := GenerateSessionToken()
-		if err != nil {
-			t.Fatalf("GenerateSessionToken failed: %v", err)
-		}
-
-		// 32 bytes encoded in base64 should be at least 40 characters
-		if len(token) < 40 {
-			t.Errorf("Token too short: %d characters", len(token))
-		}
-	})
-}
-
 // TestInitializeUserStore tests user store initialization
 func TestInitializeUserStore(t *testing.T) {
 	store := InitializeUserStore()
@@ -347,35 +316,14 @@ func TestEnableDisableUser(t *testing.T) {
 	})
 }
 
-// TestAuthenticateUser tests user authentication
-func TestAuthenticateUser(t *testing.T) {
+// TestVerifyCredentials tests credential checking
+func TestVerifyCredentials(t *testing.T) {
 	t.Run("authenticates valid credentials", func(t *testing.T) {
 		store := InitializeUserStore()
 		store.AddUser("testuser", "password123", "Test User")
 
-		token, expiration, err := store.AuthenticateUser("testuser", "password123", 0)
-		if err != nil {
-			t.Fatalf("AuthenticateUser failed: %v", err)
-		}
-
-		if token == "" {
-			t.Error("Expected non-empty session token")
-		}
-
-		if expiration.IsZero() {
-			t.Error("Expected non-zero expiration time")
-		}
-
-		// Verify expiration is approximately 24 hours from now
-		expectedExpiration := time.Now().Add(24 * time.Hour)
-		diff := expiration.Sub(expectedExpiration)
-		if diff < -time.Minute || diff > time.Minute {
-			t.Errorf("Expiration time not within expected range: %v", diff)
-		}
-
-		// Verify the session was stored
-		if _, ok, _ := store.sessionStore().Get(HashToken(token)); !ok {
-			t.Error("Session not stored")
+		if err := store.VerifyCredentials("testuser", "password123", 0); err != nil {
+			t.Fatalf("VerifyCredentials failed: %v", err)
 		}
 
 		user := store.Users["testuser"]
@@ -394,7 +342,7 @@ func TestAuthenticateUser(t *testing.T) {
 		store := InitializeUserStore()
 		store.AddUser("testuser", "password123", "Test User")
 
-		_, _, err := store.AuthenticateUser("wronguser", "password123", 0)
+		err := store.VerifyCredentials("wronguser", "password123", 0)
 		if err == nil {
 			t.Error("Expected error for invalid username")
 		}
@@ -404,7 +352,7 @@ func TestAuthenticateUser(t *testing.T) {
 		store := InitializeUserStore()
 		store.AddUser("testuser", "password123", "Test User")
 
-		_, _, err := store.AuthenticateUser("testuser", "wrongpassword", 0)
+		err := store.VerifyCredentials("testuser", "wrongpassword", 0)
 		if err == nil {
 			t.Error("Expected error for invalid password")
 		}
@@ -415,18 +363,18 @@ func TestAuthenticateUser(t *testing.T) {
 		store.AddUser("testuser", "password123", "Test User")
 		store.DisableUser("testuser")
 
-		_, _, err := store.AuthenticateUser("testuser", "password123", 0)
+		err := store.VerifyCredentials("testuser", "password123", 0)
 		if err == nil {
 			t.Error("Expected error for disabled user")
 		}
 	})
 }
 
-// TestAuthenticateUser_FailuresIndistinguishable checks that an unknown
+// TestVerifyCredentials_FailuresIndistinguishable checks that an unknown
 // user, a disabled or locked-out user, and a wrong password all fail
 // with the same error, so the message does not tell an unauthenticated
 // caller which case applied.
-func TestAuthenticateUser_FailuresIndistinguishable(t *testing.T) {
+func TestVerifyCredentials_FailuresIndistinguishable(t *testing.T) {
 	tests := []struct {
 		name     string
 		setup    func(*UserStore)
@@ -452,7 +400,7 @@ func TestAuthenticateUser_FailuresIndistinguishable(t *testing.T) {
 			name: "locked-out user with correct password",
 			setup: func(s *UserStore) {
 				for i := 0; i < 2; i++ {
-					_, _, _ = s.AuthenticateUser("testuser", "wrong", 2)
+					_ = s.VerifyCredentials("testuser", "wrong", 2)
 				}
 				if s.IsActive("testuser") {
 					t.Fatal("account was not locked out")
@@ -478,76 +426,15 @@ func TestAuthenticateUser_FailuresIndistinguishable(t *testing.T) {
 				tt.setup(store)
 			}
 
-			_, _, err := store.AuthenticateUser(tt.username, tt.password, 2)
+			err := store.VerifyCredentials(tt.username, tt.password, 2)
 			if !errors.Is(err, ErrInvalidCredentials) {
-				t.Fatalf("AuthenticateUser: got %v, want ErrInvalidCredentials", err)
+				t.Fatalf("VerifyCredentials: got %v, want ErrInvalidCredentials", err)
 			}
 			if got := err.Error(); got != "invalid username or password" {
-				t.Errorf("AuthenticateUser message = %q", got)
-			}
-			if err := store.VerifyCredentials(tt.username, tt.password, 0); !errors.Is(err, ErrInvalidCredentials) {
-				t.Errorf("VerifyCredentials: got %v, want ErrInvalidCredentials", err)
+				t.Errorf("VerifyCredentials message = %q", got)
 			}
 		})
 	}
-}
-
-// TestValidateSessionToken tests session token validation
-func TestValidateSessionToken(t *testing.T) {
-	t.Run("validates valid session token", func(t *testing.T) {
-		store := InitializeUserStore()
-		store.AddUser("testuser", "password123", "Test User")
-		token, _, _ := store.AuthenticateUser("testuser", "password123", 0)
-
-		username, err := store.ValidateSessionToken(token)
-		if err != nil {
-			t.Fatalf("ValidateSessionToken failed: %v", err)
-		}
-
-		if username != "testuser" {
-			t.Errorf("Expected username 'testuser', got '%s'", username)
-		}
-	})
-
-	t.Run("rejects invalid token", func(t *testing.T) {
-		store := InitializeUserStore()
-		store.AddUser("testuser", "password123", "Test User")
-
-		_, err := store.ValidateSessionToken("invalid-token")
-		if err == nil {
-			t.Error("Expected error for invalid token")
-		}
-	})
-
-	t.Run("rejects expired token", func(t *testing.T) {
-		store := InitializeUserStore()
-		store.AddUser("testuser", "password123", "Test User")
-		token, _, _ := store.AuthenticateUser("testuser", "password123", 0)
-
-		// Manually set expiration to past
-		ss := store.sessionStore()
-		sess, _, _ := ss.Get(HashToken(token))
-		sess.ExpiresAt = time.Now().Add(-1 * time.Hour)
-		_ = ss.Create(sess)
-
-		_, err := store.ValidateSessionToken(token)
-		if err == nil {
-			t.Error("Expected error for expired token")
-		}
-	})
-
-	t.Run("rejects token for disabled user", func(t *testing.T) {
-		store := InitializeUserStore()
-		store.AddUser("testuser", "password123", "Test User")
-		token, _, _ := store.AuthenticateUser("testuser", "password123", 0)
-
-		store.DisableUser("testuser")
-
-		_, err := store.ValidateSessionToken(token)
-		if err == nil {
-			t.Error("Expected error for disabled user")
-		}
-	})
 }
 
 // TestListUsers tests listing users
@@ -698,8 +585,8 @@ func TestGetDefaultUserPath(t *testing.T) {
 	})
 }
 
-// TestAuthenticateUser_WithFailedAttempts tests failed attempt tracking
-func TestAuthenticateUser_WithFailedAttempts(t *testing.T) {
+// TestVerifyCredentials_WithFailedAttempts tests failed attempt tracking
+func TestVerifyCredentials_WithFailedAttempts(t *testing.T) {
 	store := InitializeUserStore()
 
 	// Add a user
@@ -710,7 +597,7 @@ func TestAuthenticateUser_WithFailedAttempts(t *testing.T) {
 
 	t.Run("increments failed attempts on wrong password", func(t *testing.T) {
 		// Attempt with wrong password
-		_, _, err := store.AuthenticateUser("testuser", "wrongpassword", 0)
+		err := store.VerifyCredentials("testuser", "wrongpassword", 0)
 		if err == nil {
 			t.Fatal("Expected authentication to fail")
 		}
@@ -728,10 +615,10 @@ func TestAuthenticateUser_WithFailedAttempts(t *testing.T) {
 
 	t.Run("resets failed attempts on successful login", func(t *testing.T) {
 		// Failed attempt
-		store.AuthenticateUser("testuser", "wrongpassword", 0)
+		store.VerifyCredentials("testuser", "wrongpassword", 0)
 
 		// Successful attempt
-		_, _, err := store.AuthenticateUser("testuser", "password123", 0)
+		err := store.VerifyCredentials("testuser", "password123", 0)
 		if err != nil {
 			t.Fatalf("Authentication failed: %v", err)
 		}
@@ -748,8 +635,8 @@ func TestAuthenticateUser_WithFailedAttempts(t *testing.T) {
 	})
 }
 
-// TestAuthenticateUser_WithAccountLockout tests account lockout feature
-func TestAuthenticateUser_WithAccountLockout(t *testing.T) {
+// TestVerifyCredentials_WithAccountLockout tests account lockout feature
+func TestVerifyCredentials_WithAccountLockout(t *testing.T) {
 	store := InitializeUserStore()
 
 	// Add a user
@@ -763,7 +650,7 @@ func TestAuthenticateUser_WithAccountLockout(t *testing.T) {
 
 		// Make N failed attempts
 		for i := 0; i < maxAttempts; i++ {
-			_, _, err := store.AuthenticateUser("testuser", "wrongpassword", maxAttempts)
+			err := store.VerifyCredentials("testuser", "wrongpassword", maxAttempts)
 			if err == nil {
 				t.Fatal("Expected authentication to fail")
 			}
@@ -791,7 +678,7 @@ func TestAuthenticateUser_WithAccountLockout(t *testing.T) {
 
 		// Make 10 failed attempts with lockout disabled (maxAttempts = 0)
 		for i := 0; i < 10; i++ {
-			_, _, err := store2.AuthenticateUser("testuser2", "wrongpassword", 0)
+			err := store2.VerifyCredentials("testuser2", "wrongpassword", 0)
 			if err == nil {
 				t.Fatal("Expected authentication to fail")
 			}
@@ -815,11 +702,11 @@ func TestAuthenticateUser_WithAccountLockout(t *testing.T) {
 		// Lock the account
 		maxAttempts := 3
 		for i := 0; i < maxAttempts; i++ {
-			store3.AuthenticateUser("testuser3", "wrongpassword", maxAttempts)
+			store3.VerifyCredentials("testuser3", "wrongpassword", maxAttempts)
 		}
 
 		// Try to login with correct password
-		_, _, err := store3.AuthenticateUser("testuser3", "password123", maxAttempts)
+		err := store3.VerifyCredentials("testuser3", "password123", maxAttempts)
 		if err == nil {
 			t.Fatal("Expected authentication to fail for locked account")
 		}
@@ -836,8 +723,8 @@ func TestResetFailedAttempts(t *testing.T) {
 	store.AddUser("testuser", "password123", "Test User")
 
 	// Record some failed attempts
-	store.AuthenticateUser("testuser", "wrongpassword", 0)
-	store.AuthenticateUser("testuser", "wrongpassword", 0)
+	store.VerifyCredentials("testuser", "wrongpassword", 0)
+	store.VerifyCredentials("testuser", "wrongpassword", 0)
 
 	// Verify attempts were recorded
 	attempts, _ := store.GetFailedAttempts("testuser")

@@ -106,7 +106,7 @@ func TestLockoutRevokes(t *testing.T) {
 	store, rec := storeWithUser(t, "alice", "correct horse")
 
 	for i := 0; i < 3; i++ {
-		if _, _, err := store.AuthenticateUser("alice", "wrong", 3); err == nil {
+		if err := store.VerifyCredentials("alice", "wrong", 3); err == nil {
 			t.Fatal("bad password accepted")
 		}
 	}
@@ -123,8 +123,8 @@ func TestLockoutRevokes(t *testing.T) {
 func TestSuccessfulLoginDoesNotRevoke(t *testing.T) {
 	store, rec := storeWithUser(t, "alice", "correct horse")
 
-	if _, _, err := store.AuthenticateUser("alice", "correct horse", 3); err != nil {
-		t.Fatalf("AuthenticateUser: %v", err)
+	if err := store.VerifyCredentials("alice", "correct horse", 3); err != nil {
+		t.Fatalf("VerifyCredentials: %v", err)
 	}
 	if rec.contains("alice") {
 		t.Fatal("a successful login reported a revocation")

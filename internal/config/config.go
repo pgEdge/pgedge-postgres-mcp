@@ -209,9 +209,8 @@ type AuthConfig struct {
 // existing configuration that never mentions this block keeps working
 // exactly as it did before these methods existed.
 type AuthMethodsConfig struct {
-	APITokens     *bool `yaml:"api_tokens"`     // nil means true
-	PasswordLogin *bool `yaml:"password_login"` // nil means true
-	OAuth         *bool `yaml:"oauth"`          // nil means true
+	APITokens *bool `yaml:"api_tokens"` // nil means true
+	OAuth     *bool `yaml:"oauth"`      // nil means true
 }
 
 // boolOrTrue reports the value pointed to by p, treating a nil pointer as
@@ -221,9 +220,6 @@ func boolOrTrue(p *bool) bool { return p == nil || *p }
 
 // APITokensEnabled reports whether API token authentication is enabled.
 func (m AuthMethodsConfig) APITokensEnabled() bool { return boolOrTrue(m.APITokens) }
-
-// PasswordLoginEnabled reports whether username/password login is enabled.
-func (m AuthMethodsConfig) PasswordLoginEnabled() bool { return boolOrTrue(m.PasswordLogin) }
 
 // OAuthEnabled reports whether the OAuth authentication method is enabled.
 func (m AuthMethodsConfig) OAuthEnabled() bool { return boolOrTrue(m.OAuth) }
@@ -890,9 +886,6 @@ func mergeConfig(dest, src *Config) {
 	if src.HTTP.Auth.Methods.APITokens != nil {
 		dest.HTTP.Auth.Methods.APITokens = src.HTTP.Auth.Methods.APITokens
 	}
-	if src.HTTP.Auth.Methods.PasswordLogin != nil {
-		dest.HTTP.Auth.Methods.PasswordLogin = src.HTTP.Auth.Methods.PasswordLogin
-	}
 	if src.HTTP.Auth.Methods.OAuth != nil {
 		dest.HTTP.Auth.Methods.OAuth = src.HTTP.Auth.Methods.OAuth
 	}
@@ -1261,7 +1254,6 @@ func applyEnvironmentVariables(cfg *Config) {
 	setIntFromEnv(&cfg.HTTP.Auth.RateLimitMaxAttempts, "PGEDGE_AUTH_RATE_LIMIT_MAX_ATTEMPTS")
 	setStringFromEnv(&cfg.HTTP.Auth.OAuth.Issuer, "PGEDGE_AUTH_OAUTH_ISSUER")
 	setBoolPtrFromEnv(&cfg.HTTP.Auth.Methods.APITokens, "PGEDGE_AUTH_METHOD_API_TOKENS")
-	setBoolPtrFromEnv(&cfg.HTTP.Auth.Methods.PasswordLogin, "PGEDGE_AUTH_METHOD_PASSWORD_LOGIN")
 	setBoolPtrFromEnv(&cfg.HTTP.Auth.Methods.OAuth, "PGEDGE_AUTH_METHOD_OAUTH")
 
 	// Client IP resolution
@@ -1635,7 +1627,7 @@ func validateAuthConfig(a *AuthConfig) error {
 	if !a.Enabled {
 		return nil
 	}
-	if !a.Methods.APITokensEnabled() && !a.Methods.PasswordLoginEnabled() && !a.OAuthActive() {
+	if !a.Methods.APITokensEnabled() && !a.OAuthActive() {
 		return fmt.Errorf("http.auth.methods: at least one authentication method must be enabled (oauth also needs http.auth.oauth.issuer)")
 	}
 	if !a.OAuthActive() {

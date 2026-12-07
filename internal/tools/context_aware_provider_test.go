@@ -29,7 +29,7 @@ func TestNewContextAwareProvider(t *testing.T) {
 	cfg := &config.Config{}
 	resourceReg := resources.NewContextAwareRegistry(clientManager, true, nil, cfg)
 
-	provider := NewContextAwareProvider(clientManager, resourceReg, true, fallbackClient, cfg, nil, "", nil, 0, nil)
+	provider := NewContextAwareProvider(clientManager, resourceReg, true, fallbackClient, cfg, nil)
 
 	if provider == nil {
 		t.Fatal("Expected non-nil provider")
@@ -57,7 +57,7 @@ func TestContextAwareProvider_List(t *testing.T) {
 	cfg := &config.Config{}
 	resourceReg := resources.NewContextAwareRegistry(clientManager, false, nil, cfg)
 
-	provider := NewContextAwareProvider(clientManager, resourceReg, false, fallbackClient, cfg, nil, "", nil, 0, nil)
+	provider := NewContextAwareProvider(clientManager, resourceReg, false, fallbackClient, cfg, nil)
 
 	// Register tools
 	err := provider.RegisterTools(context.TODO())
@@ -109,7 +109,7 @@ func TestContextAwareProvider_Execute_NoAuth(t *testing.T) {
 	resourceReg := resources.NewContextAwareRegistry(clientManager, false, nil, cfg)
 
 	// Auth disabled - should use fallback client
-	provider := NewContextAwareProvider(clientManager, resourceReg, false, fallbackClient, cfg, nil, "", nil, 0, nil)
+	provider := NewContextAwareProvider(clientManager, resourceReg, false, fallbackClient, cfg, nil)
 
 	// Context without token hash
 	ctx := context.Background()
@@ -139,7 +139,7 @@ func TestContextAwareProvider_Execute_WithAuth(t *testing.T) {
 	resourceReg := resources.NewContextAwareRegistry(clientManager, true, nil, cfg)
 
 	// Auth enabled - should require token hash
-	provider := NewContextAwareProvider(clientManager, resourceReg, true, fallbackClient, cfg, nil, "", nil, 0, nil)
+	provider := NewContextAwareProvider(clientManager, resourceReg, true, fallbackClient, cfg, nil)
 
 	t.Run("missing token hash returns error", func(t *testing.T) {
 		// Context without token hash
@@ -225,7 +225,7 @@ func TestContextAwareProvider_Execute_InvalidTool(t *testing.T) {
 	resourceReg := resources.NewContextAwareRegistry(clientManager, false, nil, cfg)
 
 	// Auth disabled for simplicity
-	provider := NewContextAwareProvider(clientManager, resourceReg, false, fallbackClient, cfg, nil, "", nil, 0, nil)
+	provider := NewContextAwareProvider(clientManager, resourceReg, false, fallbackClient, cfg, nil)
 
 	ctx := context.Background()
 
@@ -261,7 +261,7 @@ func TestContextAwareProvider_RegisterTools_WithContext(t *testing.T) {
 	cfg := &config.Config{}
 	resourceReg := resources.NewContextAwareRegistry(clientManager, true, nil, cfg)
 
-	provider := NewContextAwareProvider(clientManager, resourceReg, true, fallbackClient, cfg, nil, "", nil, 0, nil)
+	provider := NewContextAwareProvider(clientManager, resourceReg, true, fallbackClient, cfg, nil)
 
 	// Register with context containing token hash
 	ctx := context.WithValue(context.Background(), auth.TokenHashContextKey, "registration-token")
@@ -299,7 +299,7 @@ func TestRegisterCustomTool_FiltersByLanguage(t *testing.T) {
 		},
 	}
 	resourceReg := resources.NewContextAwareRegistry(clientManager, false, nil, cfg)
-	provider := NewContextAwareProvider(clientManager, resourceReg, false, nil, cfg, nil, "", nil, 0, nil)
+	provider := NewContextAwareProvider(clientManager, resourceReg, false, nil, cfg, nil)
 
 	// Register a pl-do tool with plpython3u (not allowed)
 	err := provider.RegisterCustomTool(definitions.ToolDefinition{
@@ -363,7 +363,7 @@ func TestRegisterCustomTool_AllowsSQLTools(t *testing.T) {
 		},
 	}
 	resourceReg := resources.NewContextAwareRegistry(clientManager, false, nil, cfg)
-	provider := NewContextAwareProvider(clientManager, resourceReg, false, nil, cfg, nil, "", nil, 0, nil)
+	provider := NewContextAwareProvider(clientManager, resourceReg, false, nil, cfg, nil)
 
 	// Register a SQL tool (should always be allowed)
 	err := provider.RegisterCustomTool(definitions.ToolDefinition{
@@ -410,7 +410,7 @@ func TestListContext_FiltersPLToolsByLanguage(t *testing.T) {
 		},
 	}
 	resourceReg := resources.NewContextAwareRegistry(clientManager, false, nil, cfg)
-	provider := NewContextAwareProvider(clientManager, resourceReg, false, nil, cfg, nil, "", nil, 0, nil)
+	provider := NewContextAwareProvider(clientManager, resourceReg, false, nil, cfg, nil)
 
 	// Register tools for multiple languages
 	_ = provider.RegisterCustomTool(definitions.ToolDefinition{
@@ -462,7 +462,7 @@ func TestContextAwareProvider_StaleRegistryCleanup(t *testing.T) {
 
 	cfg := &config.Config{}
 	resourceReg := resources.NewContextAwareRegistry(clientManager, false, nil, cfg)
-	provider := NewContextAwareProvider(clientManager, resourceReg, false, nil, cfg, nil, "", nil, 0, nil)
+	provider := NewContextAwareProvider(clientManager, resourceReg, false, nil, cfg, nil)
 
 	// Create a client and get a registry for it
 	client := database.NewClient(nil)
@@ -493,33 +493,4 @@ func TestContextAwareProvider_StaleRegistryCleanup(t *testing.T) {
 	if exists {
 		t.Error("Expected stale registry entry to be deleted")
 	}
-}
-
-// TestNewContextAwareProvider_AuthenticateUserToggle verifies that the
-// hidden authenticate_user tool is only registered when a user store is
-// present and password login is enabled in configuration.
-func TestNewContextAwareProvider_AuthenticateUserToggle(t *testing.T) {
-	clientManager := database.NewClientManagerWithConfig(nil)
-	fallbackClient := database.NewClient(nil)
-	userStore := auth.InitializeUserStore()
-	disabled := false
-
-	t.Run("registered when password login enabled", func(t *testing.T) {
-		cfg := &config.Config{}
-		reg := resources.NewContextAwareRegistry(clientManager, true, nil, cfg)
-		provider := NewContextAwareProvider(clientManager, reg, true, fallbackClient, cfg, userStore, "", nil, 0, nil)
-		if _, exists := provider.hiddenRegistry.Get("authenticate_user"); !exists {
-			t.Error("Expected authenticate_user to be registered when password login is enabled")
-		}
-	})
-
-	t.Run("not registered when password login disabled", func(t *testing.T) {
-		cfg := &config.Config{}
-		cfg.HTTP.Auth.Methods.PasswordLogin = &disabled
-		reg := resources.NewContextAwareRegistry(clientManager, true, nil, cfg)
-		provider := NewContextAwareProvider(clientManager, reg, true, fallbackClient, cfg, userStore, "", nil, 0, nil)
-		if _, exists := provider.hiddenRegistry.Get("authenticate_user"); exists {
-			t.Error("Expected authenticate_user not to be registered when password login is disabled")
-		}
-	})
 }

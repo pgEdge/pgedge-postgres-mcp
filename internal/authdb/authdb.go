@@ -9,7 +9,7 @@
  */
 
 // Package authdb opens the SQLite database (auth.db) that persists OAuth
-// state and password-login sessions across server restarts.
+// state across server restarts.
 package authdb
 
 import (

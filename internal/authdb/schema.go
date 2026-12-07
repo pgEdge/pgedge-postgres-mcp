@@ -19,7 +19,9 @@ const SchemaVersion = 1
 // upgrades a database from version i to version i+1. All times are Unix
 // nanoseconds UTC, with a zero time.Time stored as 0.
 var migrations = [][]string{
-	// Version 1: OAuth state and password-login sessions.
+	// Version 1: OAuth state and password-login sessions (the sessions
+	// table is no longer used, and is left in place so that a 1.x server
+	// can still open the database).
 	{
 		`CREATE TABLE oauth_clients (
             id            TEXT PRIMARY KEY,

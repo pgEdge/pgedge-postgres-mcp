@@ -1270,9 +1270,8 @@ func TestOAuthEndToEndThroughHTTPServer(t *testing.T) {
 	defer oa.Close()
 
 	v := &auth.Validator{
-		Users:            users,
 		OAuth:            oa,
-		Methods:          auth.Methods{APITokens: true, PasswordLogin: true, OAuth: true},
+		Methods:          auth.Methods{APITokens: true, OAuth: true},
 		ExtraPublicPaths: oauth.PublicPaths(),
 	}
 

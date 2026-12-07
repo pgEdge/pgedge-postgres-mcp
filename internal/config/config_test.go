@@ -2227,7 +2227,7 @@ func loadConfigFromYAMLErr(t *testing.T, content string) (*Config, error) {
 
 func TestAuthMethodsDefaults(t *testing.T) {
 	var m AuthMethodsConfig
-	if !m.APITokensEnabled() || !m.PasswordLoginEnabled() || !m.OAuthEnabled() {
+	if !m.APITokensEnabled() || !m.OAuthEnabled() {
 		t.Fatal("all methods should default to enabled")
 	}
 	f := false
@@ -2353,7 +2353,6 @@ http:
     enabled: true
     methods:
       api_tokens: false
-      password_login: false
       oauth: true
 `)
 	if err == nil || !strings.Contains(err.Error(), "at least one authentication method") {
@@ -2369,7 +2368,6 @@ http:
     enabled: true
     methods:
       api_tokens: false
-      password_login: false
       oauth: false
 `)
 	if err == nil || !strings.Contains(err.Error(), "at least one authentication method") {

@@ -103,7 +103,7 @@ func (s *Server) handleDevice(w http.ResponseWriter, r *http.Request) {
 	// table, so a burst of successes would otherwise fill it and deny
 	// the device grant to everyone whilst recording nothing. It shares
 	// the anonymous limiter with dynamic client registration, so that
-	// this metering cannot spill over into password login.
+	// this metering cannot spill over into the login form.
 	limiter := s.opts.AnonymousRateLimiter
 	if limiter != nil && !limiter.IsAllowed(ip) {
 		w.Header().Set("Retry-After", "60")

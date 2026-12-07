@@ -507,10 +507,9 @@ func main() {
 			fmt.Fprintf(os.Stderr, "Loaded %d user(s) from %s\n", len(userStore.Users), userFilePathForTools)
 		}
 
-		// Open the auth database, which holds password sessions and OAuth
-		// state across restarts. The server refuses to start without it,
-		// rather than silently running with sessions that vanish on
-		// restart. The close is registered here, before the OAuth server's
+		// Open the auth database, which holds OAuth state across restarts.
+		// The server refuses to start without it, rather than silently
+		// running with state that vanishes on restart. The close is registered here, before the OAuth server's
 		// own deferred Close, so that it runs after it.
 		if userStore != nil || cfg.HTTP.Auth.OAuthActive() {
 			// Hold the data directory's lock for the life of the
@@ -551,11 +550,10 @@ func main() {
 		}
 
 		if userStore != nil && authDB != nil {
-			// Attach the session store before the file watcher starts, so
-			// that the reload hook sees it.
-			userStore.SetSessionStore(auth.NewSQLiteSessionStore(authDB))
-			stopSessionSweeper := userStore.StartSessionSweeper(time.Minute)
-			defer stopSessionSweeper()
+			// Retry any OAuth revocation that failed to save, once now
+			// and then every minute.
+			stopRevocationRetry := userStore.StartRevocationRetry(time.Minute)
+			defer stopRevocationRetry()
 		}
 
 		if userFileExists {
@@ -573,7 +571,7 @@ func main() {
 	// The second one carries the same limits but a separate budget, and
 	// meters the unauthenticated OAuth endpoints that create entries in
 	// the authorisation server's store: counting those against the
-	// limiter that also gates password login would let anonymous
+	// limiter that also gates the OAuth login form would let anonymous
 	// requests lock every user out of signing in.
 	var rateLimiter, anonymousRateLimiter *auth.RateLimiter
 	if cfg.HTTP.Enabled && cfg.HTTP.Auth.Enabled {
@@ -593,11 +591,9 @@ func main() {
 	// exists (RunHTTP's block, below).
 	validator := &auth.Validator{
 		Tokens: tokenStore,
-		Users:  userStore,
 		Methods: auth.Methods{
-			APITokens:     cfg.HTTP.Auth.Methods.APITokensEnabled(),
-			PasswordLogin: cfg.HTTP.Auth.Methods.PasswordLoginEnabled(),
-			OAuth:         cfg.HTTP.Auth.OAuthActive(),
+			APITokens: cfg.HTTP.Auth.Methods.APITokensEnabled(),
+			OAuth:     cfg.HTTP.Auth.OAuthActive(),
 		},
 	}
 	var oauthServer *oauth.Server
@@ -704,7 +700,7 @@ func main() {
 	contextAwareResourceProvider := resources.NewContextAwareRegistry(clientManager, authEnabled, accessChecker, cfg)
 
 	// Context-aware tool provider
-	contextAwareToolProvider := tools.NewContextAwareProvider(clientManager, contextAwareResourceProvider, authEnabled, fallbackClient, cfg, userStore, userFilePathForTools, rateLimiter, cfg.HTTP.Auth.MaxFailedAttemptsBeforeLockout, accessChecker)
+	contextAwareToolProvider := tools.NewContextAwareProvider(clientManager, contextAwareResourceProvider, authEnabled, fallbackClient, cfg, accessChecker)
 	if err := contextAwareToolProvider.RegisterTools(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "ERROR: Failed to register tools: %v\n", err)
 		os.Exit(1)
@@ -891,7 +887,7 @@ func main() {
 				// A token is only as good as the account behind it: a
 				// user that has been disabled, deleted or locked out
 				// must not be able to use an access token or refresh
-				// one, which is how session tokens have always behaved.
+				// one.
 				SubjectActive: func(username string) bool {
 					return userStore != nil && userStore.IsActive(username)
 				},
@@ -966,7 +962,7 @@ func main() {
 				// this block is skipped, leaving the state alone.
 				// RevokeOAuth goes through the hook above, and leaves any
 				// user whose revocation fails unrecorded and queued for
-				// the session sweeper to retry.
+				// the revocation retry loop to retry.
 				stale := userStore.StaleSubjects(oauthServer.Subjects(), recorded)
 				if len(stale) > 0 {
 					fmt.Fprintf(os.Stderr, "Revoking OAuth access at start-up for %d user(s) inactive, or given a new password, whilst stopped\n", len(stale))

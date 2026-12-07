@@ -67,9 +67,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	ip := s.clientIP(r)
 	// Registration is metered on the anonymous limiter, which has a
 	// budget of its own: counting registrations against the limiter
-	// that also gates password login, the authenticate_user tool and
-	// /api/user/info would let a handful of anonymous registrations
-	// lock every user out of signing in.
+	// that also gates the login form would let a handful of anonymous
+	// registrations lock every user out of signing in.
 	limiter := s.opts.AnonymousRateLimiter
 	if limiter != nil && !limiter.IsAllowed(ip) {
 		// Already blocked: don't record another attempt, since doing so
