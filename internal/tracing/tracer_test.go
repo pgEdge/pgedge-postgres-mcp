@@ -768,7 +768,7 @@ func TestSanitizationInLogToolCall(t *testing.T) {
 	Initialize(tracePath, false)
 	defer Close()
 
-	LogToolCall("sess1", "hash1", "req1", "authenticate_user", map[string]interface{}{
+	LogToolCall("sess1", "hash1", "req1", "example_tool", map[string]interface{}{
 		"username": "admin",
 		"password": "supersecret",
 	})
