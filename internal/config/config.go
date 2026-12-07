@@ -1655,7 +1655,12 @@ func validateAuthConfig(a *AuthConfig, httpEnabled bool) error {
 	if !a.OAuthActive() {
 		return nil
 	}
-	o := &a.OAuth
+	return validateOAuthConfig(&a.OAuth)
+}
+
+// validateOAuthConfig checks the OAuth authorisation server block, which
+// only matters once OAuth is active.
+func validateOAuthConfig(o *OAuthConfig) error {
 	u, err := url.Parse(o.Issuer)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return fmt.Errorf("http.auth.oauth.issuer: must be an absolute http(s) URL")
@@ -1679,7 +1684,12 @@ func validateAuthConfig(a *AuthConfig, httpEnabled bool) error {
 			return fmt.Errorf("http.auth.oauth.allowed_redirect_uris: %q is not an absolute URL", r)
 		}
 	}
-	lp := &o.LoginPage
+	return validateLoginPage(&o.LoginPage)
+}
+
+// validateLoginPage checks the OAuth login page branding: colours must be
+// CSS hex values, and any files must exist and be a safe image type.
+func validateLoginPage(lp *LoginPageConfig) error {
 	for name, c := range map[string]string{"primary_colour": lp.PrimaryColour, "secondary_colour": lp.SecondaryColour} {
 		if !cssHexColour.MatchString(c) {
 			return fmt.Errorf("http.auth.oauth.login_page.%s: %q is not a CSS hex colour", name, c)
