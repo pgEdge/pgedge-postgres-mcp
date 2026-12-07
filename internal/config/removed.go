@@ -19,7 +19,7 @@ import (
 
 // UpgradeGuideURL is the documentation page that explains what was removed
 // in 2.0.0 and what to change in an existing configuration.
-const UpgradeGuideURL = "https://docs.pgedge.com/pgedge-postgres-mcp/guide/upgrading-2.0/"
+const UpgradeGuideURL = "https://docs.pgedge.com/pgedge-postgres-mcp-server/v2-0-0/guide/upgrading-2.0/"
 
 // passwordLoginEnvVar is the environment variable that used to enable the
 // password_login authentication method.
