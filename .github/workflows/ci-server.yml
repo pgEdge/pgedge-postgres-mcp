@@ -60,16 +60,16 @@ jobs:
               uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
               with:
                   version: v2.15.0
-                  args: --timeout=5m ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/crypto/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./cmd/pgedge-pg-mcp-svr/...
+                  args: --timeout=5m ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./cmd/pgedge-pg-mcp-svr/...
 
             - name: Run go vet
               if: matrix.postgres-version == '18'
-              run: go vet ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/crypto/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./cmd/pgedge-pg-mcp-svr/...
+              run: go vet ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./cmd/pgedge-pg-mcp-svr/...
 
             - name: Check formatting
               if: matrix.postgres-version == '18'
               run: |
-                  gofmt -l ./internal/mcp ./internal/auth ./internal/config ./internal/crypto ./internal/database ./internal/resources ./internal/tools ./cmd/pgedge-pg-mcp-svr > /tmp/gofmt.out
+                  gofmt -l ./internal/mcp ./internal/auth ./internal/config ./internal/database ./internal/resources ./internal/tools ./cmd/pgedge-pg-mcp-svr > /tmp/gofmt.out
                   if [ -s /tmp/gofmt.out ]; then
                     echo "The following files are not formatted:"
                     cat /tmp/gofmt.out
@@ -96,7 +96,7 @@ jobs:
             - name: Run server unit tests
               env:
                   TEST_PGEDGE_POSTGRES_CONNECTION_STRING: "postgres://postgres:postgres@localhost:5432/testdb?sslmode=disable"
-              run: go test -v -race -coverprofile=coverage.out -covermode=atomic ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/crypto/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./cmd/pgedge-pg-mcp-svr/...
+              run: go test -v -race -coverprofile=coverage.out -covermode=atomic ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./cmd/pgedge-pg-mcp-svr/...
 
             - name: Generate coverage report
               if: matrix.postgres-version == '18'
@@ -107,15 +107,7 @@ jobs:
             - name: Run integration tests
               env:
                   TEST_PGEDGE_POSTGRES_CONNECTION_STRING: "postgres://postgres:postgres@localhost:5432/testdb?sslmode=disable"
-                  TEST_ANTHROPIC_API_KEY: "dummy-key-for-testing"
               run: go test -v ./test/...
-
-            - name: Run integration tests with LLM (if API key available)
-              env:
-                  TEST_PGEDGE_POSTGRES_CONNECTION_STRING: "postgres://postgres:postgres@localhost:5432/testdb?sslmode=disable"
-                  TEST_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || 'dummy-key-for-testing' }}
-              run: go test -v ./test/... -run QueryPostgreSQLVersion
-              continue-on-error: true
 
             - name: Upload build artifact
               if: matrix.postgres-version == '18'

@@ -28,24 +28,6 @@ builds:
           - -X main.date={{.Date}}
           - -X main.builtBy=goreleaser
 
-    # CLI Client - arm64 (all platforms)
-    - id: pgedge-nla-cli-arm64
-      binary: pgedge-nla-cli
-      main: ./cmd/pgedge-pg-mcp-cli
-      env:
-          - CGO_ENABLED=0
-      goos:
-          - linux
-          - darwin
-      goarch:
-          - arm64
-      ldflags:
-          - -s -w
-          - -X main.version={{.Version}}
-          - -X main.commit={{.Commit}}
-          - -X main.date={{.Date}}
-          - -X main.builtBy=goreleaser
-
 archives:
     # Server archive - arm64 only
     - id: server-arm64
@@ -58,16 +40,6 @@ archives:
           - docs/**/*
           - examples/pgedge-postgres-mcp-custom.yaml
           - examples/.env.example
-
-    # CLI archive - arm64 only
-    - id: cli-arm64
-      builds:
-          - pgedge-nla-cli-arm64
-      name_template: "{{ .ProjectName }}-cli_{{ .Version }}_{{ .Os }}_arm64"
-      files:
-          - README.md
-          - LICENSE.md
-          - docs/**/*
 
 snapshot:
     version_template: "{{ incpatch .Version }}-next"

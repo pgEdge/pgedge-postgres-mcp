@@ -8,7 +8,6 @@ bin/
 # Test binary
 *.test
 /pgedge-postgres-mcp
-/pgedge-nla-cli
 /pgedge-pg-mcp-svr
 
 

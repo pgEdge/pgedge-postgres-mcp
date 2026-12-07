@@ -1,12 +1,9 @@
-.PHONY: all build build-server build-client clean clean-server clean-client test test-server test-client test-web run install help lint lint-server lint-client vulncheck fmt format gofmt openapi
+.PHONY: all build build-server clean clean-server test test-server run install help lint lint-server vulncheck fmt format gofmt
 
 # Binary names and directories
 SERVER_BINARY=pgedge-postgres-mcp
-CLIENT_BINARY=pgedge-nla-cli
 BIN_DIR=bin
 SERVER_CMD_DIR=cmd/pgedge-pg-mcp-svr
-CLIENT_CMD_DIR=cmd/pgedge-pg-mcp-cli
-WEB_DIR=web
 
 # Build variables
 GO=go
@@ -15,8 +12,8 @@ GOFLAGS=-v
 # Default target - build all binaries
 all: build
 
-# Build all binaries (server and client)
-build: build-server build-client
+# Build the server binary
+build: build-server
 
 # Build the server binary
 build-server: server
@@ -25,20 +22,6 @@ server:
 	@mkdir -p $(BIN_DIR)
 	$(GO) build $(GOFLAGS) -o $(BIN_DIR)/$(SERVER_BINARY) ./$(SERVER_CMD_DIR)
 	@echo "Server build complete: $(BIN_DIR)/$(SERVER_BINARY)"
-
-# Build the client binary
-build-client: client
-client:
-	@echo "Building $(CLIENT_BINARY)..."
-	@mkdir -p $(BIN_DIR)
-	$(GO) build $(GOFLAGS) -o $(BIN_DIR)/$(CLIENT_BINARY) ./$(CLIENT_CMD_DIR)
-	@echo "Client build complete: $(BIN_DIR)/$(CLIENT_BINARY)"
-
-# Regenerate the static OpenAPI specification from the programmatic builder
-openapi:
-	@echo "Generating OpenAPI specification..."
-	$(GO) run ./$(SERVER_CMD_DIR) -openapi > docs/api/openapi.json
-	@echo "OpenAPI spec written to docs/api/openapi.json"
 
 # Build for multiple platforms (server only for now)
 build-all: build-linux build-darwin build-windows
@@ -63,7 +46,7 @@ build-windows:
 	@echo "Windows build complete: $(BIN_DIR)/$(SERVER_BINARY)-windows-amd64.exe"
 
 # Clean all build artifacts
-clean: clean-server clean-client
+clean: clean-server
 	@echo "All clean complete"
 
 # Clean server artifacts
@@ -75,55 +58,13 @@ clean-server:
 	rm -f $(BIN_DIR)/$(SERVER_BINARY)-windows-*
 	@echo "Server clean complete"
 
-# Clean client artifacts
-clean-client:
-	@echo "Cleaning client artifacts..."
-	rm -f $(BIN_DIR)/$(CLIENT_BINARY)
-	rm -f $(BIN_DIR)/$(CLIENT_BINARY)-linux-*
-	rm -f $(BIN_DIR)/$(CLIENT_BINARY)-darwin-*
-	rm -f $(BIN_DIR)/$(CLIENT_BINARY)-windows-*
-	@echo "Client clean complete"
-
 # Run all tests
-test: test-server test-client test-web
+test: test-server
 
 # Run server tests
-# Lists every server-side package that has tests. The client-side packages are
-# covered by test-client, so they are deliberately absent rather than missing.
 test-server:
 	@echo "Running server tests..."
 	$(GO) test -v ./internal/auth/... ./internal/authdb/... ./internal/config/... ./internal/database/... ./internal/definitions/... ./internal/httperror/... ./internal/logging/... ./internal/mcp/... ./internal/oauth/... ./internal/prompts/... ./internal/resources/... ./internal/search/... ./internal/sourceheader/... ./internal/sqltext/... ./internal/tools/... ./internal/tracing/... ./internal/tsv/... ./$(SERVER_CMD_DIR)/...
-
-# Run client tests
-test-client:
-	@echo "Running client tests..."
-	$(GO) test -v ./internal/chat/... ./$(CLIENT_CMD_DIR)/...
-
-# Run web client tests
-# The web client is a separate npm project, so its suite needs its own target
-# rather than a package added to the Go lists above. Dependencies are installed
-# only when node_modules is absent, so a repeat run does not pay for it.
-# A missing npm is reported and skipped rather than failed, matching how the
-# lint targets treat a missing golangci-lint; a failing npm ci, and a failing
-# test, are both hard failures.
-#
-# The recipe changes directory exactly once and tests node_modules from inside
-# $(WEB_DIR). Doing the install with its own "cd $(WEB_DIR)" would leave the
-# shell there for the command after it, since make runs the whole recipe in one
-# shell, and the second cd would then fail on a clean checkout.
-test-web:
-	@echo "Running web client tests..."
-	@if ! command -v npm >/dev/null 2>&1; then \
-		echo "npm not found, skipping web client tests. Install Node.js from:"; \
-		echo "  https://nodejs.org/"; \
-		exit 0; \
-	fi; \
-	cd $(WEB_DIR) || exit 1; \
-	if [ ! -d node_modules ]; then \
-		echo "Installing web client dependencies..."; \
-		npm ci || exit 1; \
-	fi; \
-	npm test -- --run
 
 # Run with example environment
 run:
@@ -141,13 +82,11 @@ deps:
 	$(GO) mod tidy
 	@echo "Dependencies installed"
 
-# Install both binaries to GOPATH/bin
+# Install the server binary to GOPATH/bin
 install: build
 	@echo "Installing $(SERVER_BINARY) to $$(go env GOPATH)/bin..."
 	$(GO) install ./$(SERVER_CMD_DIR)
-	@echo "Installing $(CLIENT_BINARY) to $$(go env GOPATH)/bin..."
-	$(GO) install ./$(CLIENT_CMD_DIR)
-	@echo "Install complete: $(SERVER_BINARY) and $(CLIENT_BINARY)"
+	@echo "Install complete: $(SERVER_BINARY)"
 
 # Format code (excludes bin/ directory which contains non-Go files with .go extension)
 fmt:
@@ -192,19 +131,6 @@ lint-server:
 		echo "  or visit https://golangci-lint.run/usage/install/"; \
 	fi
 
-# Run linter on client code
-lint-client:
-	@echo "Running linter on client code..."
-	@if command -v golangci-lint >/dev/null 2>&1; then \
-		golangci-lint run ./internal/chat/... ./$(CLIENT_CMD_DIR)/...; \
-	elif [ -f "$$(go env GOPATH)/bin/golangci-lint" ]; then \
-		$$(go env GOPATH)/bin/golangci-lint run ./internal/chat/... ./$(CLIENT_CMD_DIR)/...; \
-	else \
-		echo "golangci-lint not found. Install it with:"; \
-		echo "  go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest"; \
-		echo "  or visit https://golangci-lint.run/usage/install/"; \
-	fi
-
 # Check dependencies for known vulnerabilities (requires govulncheck)
 # govulncheck's call-graph analysis prioritizes vulnerabilities this code can
 # actually reach over every advisory affecting a dependency, though it still
@@ -237,22 +163,18 @@ help:
 	@echo "pgEdge Postgres MCP - Makefile commands:"
 	@echo ""
 	@echo "Building:"
-	@echo "  make                - Build all binaries (server, client) (default)"
-	@echo "  make build          - Build all binaries (server, client)"
+	@echo "  make                - Build the MCP server (default)"
+	@echo "  make build          - Build the MCP server"
 	@echo "  make server         - Build the MCP server"
-	@echo "  make client         - Build the chat client"
 	@echo "  make build-server   - Build the MCP server (alias)"
-	@echo "  make build-client   - Build the chat client (alias)"
 	@echo "  make build-all      - Build for all platforms"
 	@echo "  make build-linux    - Build for Linux (amd64)"
 	@echo "  make build-darwin   - Build for macOS (amd64 and arm64)"
 	@echo "  make build-windows  - Build for Windows (amd64)"
 	@echo ""
 	@echo "Testing:"
-	@echo "  make test           - Run all tests (server + client + web)"
+	@echo "  make test           - Run all tests"
 	@echo "  make test-server    - Run server tests only"
-	@echo "  make test-client    - Run client tests only"
-	@echo "  make test-web       - Run web client tests only"
 	@echo ""
 	@echo "Formatting:"
 	@echo "  make fmt            - Format Go code with go fmt"
@@ -262,7 +184,6 @@ help:
 	@echo "Linting:"
 	@echo "  make lint           - Run linter on all code"
 	@echo "  make lint-server    - Run linter on server code only"
-	@echo "  make lint-client    - Run linter on client code only"
 	@echo ""
 	@echo "Security:"
 	@echo "  make vulncheck      - Check dependencies for known vulnerabilities"
@@ -270,15 +191,11 @@ help:
 	@echo "Cleaning:"
 	@echo "  make clean          - Remove all build artifacts"
 	@echo "  make clean-server   - Remove server artifacts only"
-	@echo "  make clean-client   - Remove client artifacts only"
-	@echo ""
-	@echo "OpenAPI:"
-	@echo "  make openapi        - Regenerate docs/api/openapi.json from source"
 	@echo ""
 	@echo "Other:"
 	@echo "  make run            - Run server with environment from .env file"
 	@echo "  make deps           - Install/update dependencies"
-	@echo "  make install        - Install both binaries to GOPATH/bin"
+	@echo "  make install        - Install the server to GOPATH/bin"
 	@echo "  make help           - Show this help message"
 	@echo ""
 	@echo "Knowledgebase:"

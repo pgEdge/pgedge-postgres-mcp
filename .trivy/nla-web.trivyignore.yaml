@@ -1,4 +1,0 @@
-# Trivy risk-acceptance entries for the nla-web image. The runtime base no
-# longer carries OS packages with unfixed CVEs, so nothing is currently
-# accepted; add entries here with an expired_at date and a statement.
-vulnerabilities: []
