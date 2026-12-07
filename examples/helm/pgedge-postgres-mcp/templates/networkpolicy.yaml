@@ -1,4 +1,8 @@
 {{- if .Values.networkPolicy.enabled }}
+{{- $controller := .Values.networkPolicy.ingressController }}
+{{- if not $controller }}
+{{- fail "networkPolicy.ingressController must select the ingress controller (namespaceSelector and/or podSelector); set networkPolicy.enabled=false to skip the policy" }}
+{{- end }}
 # Only the ingress controller may reach the server. This also stops
 # anything else in the cluster from setting X-Forwarded-For on a request the
 # server would then trust.
@@ -18,7 +22,7 @@ spec:
   - Ingress
   ingress:
   - from:
-    - {{ toYaml .Values.networkPolicy.ingressController | indent 6 | trim }}
+    - {{ toYaml $controller | indent 6 | trim }}
     ports:
     - protocol: TCP
       port: 8080

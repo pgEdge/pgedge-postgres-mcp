@@ -53,6 +53,17 @@ server:
   # any other address the server is published under.
   allowedOrigins: []
 
+  # OAuth 2.0 authorisation server, for MCP clients such as Claude Desktop.
+  # It is off while issuer is empty. The issuer is the public URL clients
+  # reach the server at, such as https://mcp.example.com; it must be https
+  # unless the host is loopback. The data volume must persist, because
+  # OAuth state lives in auth.db there.
+  oauth:
+    issuer: ""
+    # Redirect URIs accepted at authorisation time. Empty keeps the
+    # server's built-in defaults; listing any replaces them.
+    allowedRedirectUris: []
+
   # The documentation knowledgebase. Searching it embeds each query, so it
   # needs the embedding provider and model the knowledgebase was built
   # with; the API key comes from secrets.voyageApiKey, secrets.openaiApiKey

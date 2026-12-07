@@ -64,6 +64,9 @@ services:
     environment:
       # HTTP mode (required for Docker Compose deployments)
       PGEDGE_HTTP_ENABLED: "true"
+      # Set to the public https URL of this server to enable OAuth; leave
+      # empty to use API tokens only
+      PGEDGE_AUTH_OAUTH_ISSUER: ${PGEDGE_AUTH_OAUTH_ISSUER:-}
       # Database connection, as a role that can only read the data
       PGEDGE_DB_HOST: postgres
       PGEDGE_DB_PORT: 5432

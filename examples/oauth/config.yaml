@@ -8,11 +8,6 @@ http:
     enabled: true
     address: ":8080"
 
-    allowed_origins:
-        # An origin that serves a browser-based MCP client, so the server
-        # can derive the OAuth redirect URI <origin>/oauth/callback for it.
-        - https://web.mcp.example.com
-
     auth:
         enabled: true
         token_file: "./postgres-mcp-tokens.yaml"
@@ -47,9 +42,6 @@ http:
             #     https://claude.ai/api/mcp/auth_callback
             #     http://127.0.0.1/callback
             #     http://localhost/callback
-            #
-            # The issuer's own callback, and the callback for each origin
-            # in allowed_origins above, are added automatically.
             allowed_redirect_uris:
                 - "https://claude.ai/api/mcp/auth_callback"
                 - "http://127.0.0.1/callback"

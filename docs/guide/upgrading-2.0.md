@@ -105,8 +105,11 @@ server now opens `auth.db` only when OAuth is active.
 
 ## Updating the Configuration
 
-An existing configuration file continues to load; you should still remove
-the settings that no longer have any effect.
+An existing configuration file normally continues to load, with a warning
+for each setting that no longer has any effect; you should still remove
+those settings. The one exception is a configuration that is left with no
+usable authentication method; see
+[When the Server Refuses to Start](#when-the-server-refuses-to-start).
 
 Make the following changes to the configuration file:
 
@@ -164,15 +167,17 @@ appear in the log.
 The server refuses to start when authentication is enabled but no
 remaining method can authenticate anyone. This happens when
 `http.auth.methods.api_tokens` is `false` and OAuth is not active, which
-needs `http.auth.methods.oauth` and an `http.auth.oauth.issuer`. A 1.x
-configuration that relied on password login alone reaches this state.
+needs `http.auth.methods.oauth` and an `http.auth.oauth.issuer`. Password
+login was on by default in 1.x, so a 1.x configuration that set
+`api_tokens: false` and relied on that default reaches this state, as does
+one that set `password_login` explicitly. The check applies only when
+`http.enabled` is true.
 
-In the following example, the server stops with an error because the
-configuration still sets `password_login` or
-`PGEDGE_AUTH_METHOD_PASSWORD_LOGIN`:
+In the following example, the server stops with an error that names the
+removed method, whether or not the configuration mentions it:
 
 ```text
-ERROR: invalid configuration: http.auth.methods: at least one authentication method must be enabled (oauth also needs http.auth.oauth.issuer); the password_login method was removed in 2.0.0, so enable api_tokens or configure oauth, see https://docs.pgedge.com/pgedge-postgres-mcp-server/v2-0-0/guide/upgrading-2.0/
+ERROR: invalid configuration: http.auth.methods: at least one authentication method must be enabled (oauth also needs http.auth.oauth.issuer); password_login, which was on by default in 1.x, was removed in 2.0.0, so enable api_tokens or configure oauth, see https://docs.pgedge.com/pgedge-postgres-mcp-server/v2-0-0/guide/upgrading-2.0/
 ```
 
 To fix the error, enable API tokens or configure OAuth; see
@@ -227,6 +232,9 @@ The renamed chart changes the deployment in the following ways:
   defaults match an `ingress-nginx` install.
 - The `server.clientIp.trustedProxies` value lists the networks the
   ingress controller connects from.
+- The `server.oauth.issuer` value turns on OAuth; it is empty by default,
+  so a deployment that used OAuth must set it to the public https URL of
+  the server, and may list `server.oauth.allowedRedirectUris`.
 
 An in-place `helm upgrade` from a `pgedge-nla` release is not supported,
 because the chart name and the resource labels differ. Instead, install

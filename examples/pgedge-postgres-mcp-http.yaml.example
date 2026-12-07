@@ -52,9 +52,7 @@ http:
 
             # Redirect URIs accepted at authorisation time. Listing
             # any URI here replaces the defaults below rather than
-            # adding to them, so repeat the ones you still need. The
-            # issuer's own callback, and the callback for each origin
-            # in allowed_origins below, are added automatically.
+            # adding to them, so repeat the ones you still need.
             #allowed_redirect_uris:
             #    - "https://claude.ai/api/mcp/auth_callback"
             #    - "http://127.0.0.1/callback"

@@ -6,7 +6,7 @@ metadata:
     {{- include "pgedge-postgres-mcp.labels" . | nindent 4 }}
     app.kubernetes.io/component: server
 spec:
-  # One replica only: the server keeps its users, tokens and sessions in its
+  # One replica only: the server keeps its users, tokens and OAuth state in its
   # data directory, which no two instances may share, and the volume is
   # ReadWriteOnce. Recreate stops the old pod before the new one mounts it.
   replicas: 1

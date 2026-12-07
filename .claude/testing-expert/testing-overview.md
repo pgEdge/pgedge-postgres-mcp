@@ -134,11 +134,6 @@ export PGUSER=postgres
 export PGPASSWORD=password
 ```
 
-**LLM API key** (for integration tests):
-```bash
-export PGEDGE_ANTHROPIC_API_KEY=sk-ant-...
-```
-
 ## Test Frameworks and Tools
 
 ### GoLang

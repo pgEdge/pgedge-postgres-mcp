@@ -119,6 +119,10 @@ See [values.yaml](values.yaml) for all configuration options.
   origin except loopback gets 403
 - `server.knowledgebase`: The documentation knowledgebase, off by
   default; enabling it needs `server.knowledgebase.embedding.provider`
+- `server.oauth.issuer`: The public https URL of the server, such as
+  `https://mcp.example.com`; setting it turns on OAuth (default: empty,
+  so OAuth is off), and `server.oauth.allowedRedirectUris` optionally
+  replaces the default redirect URIs
 - `server.persistence`: The data volume for tokens, users and OAuth state;
   `server.persistence.existingClaim` mounts a claim you already have
 - `server.clientIp.trustedProxies`: The networks the ingress controller
@@ -131,11 +135,13 @@ See [values.yaml](values.yaml) for all configuration options.
 ### Users and Tokens
 
 The server starts with no users and no API tokens, and keeps them in
-`tokens.json` and `users.json` on its data volume. When OAuth is in use it
-also keeps `auth.db` there. An init container creates both JSON files empty
-on first install, so the server watches them and loads changes without a
-restart. Add users and tokens with the server binary inside the running
-pod; `-it` lets it prompt for the password:
+`tokens.json` and `users.json` on its data volume. When you set
+`server.oauth.issuer` it also keeps OAuth state in `auth.db` there. An
+init container creates both JSON files empty on first install, so the
+server watches them and loads changes without a restart. Add users and
+tokens with the server binary inside the running pod; `-it` lets it prompt
+for the password. Users sign in to OAuth with the accounts in
+`users.json`:
 
 ```bash
 kubectl exec -it -n pgedge deploy/pgedge-postgres-mcp-server -- \

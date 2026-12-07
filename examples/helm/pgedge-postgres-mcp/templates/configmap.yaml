@@ -33,6 +33,14 @@ data:
         max_failed_attempts_before_lockout: 5
         rate_limit_window_minutes: 15
         rate_limit_max_attempts: 10
+        {{- with .Values.server.oauth.issuer }}
+        oauth:
+          issuer: {{ . | quote }}
+          {{- with $.Values.server.oauth.allowedRedirectUris }}
+          allowed_redirect_uris:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+        {{- end }}
       # The ingress controller is the peer on every connection. With
       # server.clientIp.trustedProxies set to the networks it connects
       # from, the server reads X-Forwarded-For from the right, skipping
