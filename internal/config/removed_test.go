@@ -201,6 +201,11 @@ func TestLoadConfig_PasswordLoginWarnsOnly(t *testing.T) {
 }
 
 func TestLoadConfig_EnvWarningsWithoutConfigFile(t *testing.T) {
+	// Clear every removed variable first, so one exported in the
+	// developer's or CI's shell does not add a warning of its own.
+	for _, name := range removedEnvVars {
+		t.Setenv(name, "")
+	}
 	t.Setenv("PGEDGE_LLM_PROVIDER", "value-eee-0007")
 
 	cfg, err := LoadConfig("", CLIFlags{})
