@@ -1,5 +1,5 @@
 # Production configuration example
-# Usage: helm install pgedge-nla ./pgedge-nla -f values-production.yaml
+# Usage: helm install pgedge-postgres-mcp ./pgedge-postgres-mcp -f values-production.yaml
 #
 # The server runs as a single replica whatever these values say; see the
 # chart's README for why. Supply the secrets at install time rather than
@@ -20,22 +20,6 @@ server:
     size: 5Gi
     storageClass: fast-ssd
 
-web:
-  replicaCount: 3
-
-  affinity:
-    podAntiAffinity:
-      preferredDuringSchedulingIgnoredDuringExecution:
-      - weight: 100
-        podAffinityTerm:
-          labelSelector:
-            matchExpressions:
-            - key: app.kubernetes.io/component
-              operator: In
-              values:
-              - web
-          topologyKey: kubernetes.io/hostname
-
 ingress:
   enabled: true
   className: nginx
@@ -47,11 +31,11 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-read-timeout: "90"
     nginx.ingress.kubernetes.io/rate-limit: "100"
   hosts:
-    - host: nla.production.example.com
+    - host: mcp.production.example.com
       paths:
         - path: /
           pathType: Prefix
   tls:
-    - secretName: pgedge-nla-production-tls
+    - secretName: pgedge-postgres-mcp-production-tls
       hosts:
-        - nla.production.example.com
+        - mcp.production.example.com

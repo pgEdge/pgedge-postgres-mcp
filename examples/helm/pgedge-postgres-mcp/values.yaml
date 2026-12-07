@@ -9,8 +9,7 @@ server:
 
   # The server always runs as a single replica; see the chart's README.
 
-  # The Service is always named postgres-mcp on port 8080, because the web
-  # image's nginx proxies to that address.
+  # The Service listens on port 8080.
   service:
     type: ClusterIP
     annotations: {}
@@ -23,14 +22,13 @@ server:
       cpu: 500m
       memory: 512Mi
 
-  # Client address resolution, used for login rate limiting and logging.
-  # Browser requests pass through two proxies, the ingress controller and a
-  # web pod, so the connection's peer is a web pod rather than the caller.
-  # Whilst trustedProxies is empty the server uses that peer, so every
-  # browser login shares one rate limit per web pod. List the CIDR blocks
-  # both proxies connect from (usually the cluster's pod network) to have
-  # the server read the caller's address from X-Forwarded-For instead; see
-  # the chart's README.
+  # Client address resolution, used for rate limiting and logging.
+  # Requests arrive through the ingress controller, so whilst trustedProxies
+  # is empty the server sees the controller's address for every caller.
+  # List the CIDR blocks the controller connects from (usually the
+  # cluster's pod network, for example 10.244.0.0/16) to have the server
+  # read the caller's address from the header instead; see the chart's
+  # README.
   clientIp:
     header: X-Forwarded-For
     trustedProxies: []
@@ -50,24 +48,10 @@ server:
     # docs/guide/security_mgmt.md).
     allowWrites: false
 
-  # Extra web origins (scheme://host[:port]) the server accepts from
-  # browsers. Each ingress host is already allowed; add any other address
-  # the web client is published under.
+  # Extra origins (scheme://host[:port]) the server accepts on requests
+  # that carry an Origin header. Each ingress host is already allowed; add
+  # any other address the server is published under.
   allowedOrigins: []
-
-  # LLM proxy for the web client's chat. The API key for the provider comes
-  # from secrets.anthropicApiKey, secrets.openaiApiKey or
-  # secrets.geminiApiKey; Ollama needs none.
-  llm:
-    enabled: false
-    # "anthropic", "openai", "ollama" or "gemini"
-    provider: anthropic
-    # Required for any provider other than anthropic; empty uses the
-    # server's default Anthropic model.
-    model: ""
-    # The Ollama service's URL, when provider is "ollama"; empty uses
-    # http://localhost:11434.
-    ollamaUrl: ""
 
   # The documentation knowledgebase. Searching it embeds each query, so it
   # needs the embedding provider and model the knowledgebase was built
@@ -88,12 +72,16 @@ server:
       # http://localhost:11434.
       ollamaUrl: ""
 
-  # The data volume holds users.json, tokens.json, the authentication
-  # database and conversation history. Without persistence they are lost
-  # whenever the pod is replaced. helm uninstall keeps the claim; delete it
-  # by hand to discard the data.
+  # The data volume holds tokens.json, users.json and, when OAuth is in
+  # use, auth.db. Without persistence they are lost whenever the pod is
+  # replaced. helm uninstall keeps the claim; delete it by hand to discard
+  # the data.
   persistence:
     enabled: true
+    # Name of an existing claim to mount instead of creating one, which is
+    # how the data volume of a pgedge-nla release is reused. size and
+    # storageClass are ignored when it is set.
+    existingClaim: ""
     size: 1Gi
     storageClass: ""
 
@@ -116,47 +104,6 @@ server:
   tolerations: []
   affinity: {}
 
-# Web UI configuration
-web:
-  image:
-    repository: ghcr.io/pgedge/nla-web
-    # Empty means the chart's appVersion.
-    tag: ""
-    pullPolicy: IfNotPresent
-
-  # The web client is stateless, so it can run several replicas.
-  replicaCount: 2
-
-  service:
-    type: ClusterIP
-    port: 80
-    annotations: {}
-
-  resources:
-    limits:
-      cpu: 200m
-      memory: 256Mi
-    requests:
-      cpu: 100m
-      memory: 128Mi
-
-  podAnnotations: {}
-  podSecurityContext:
-    runAsNonRoot: true
-    runAsUser: 101
-    fsGroup: 101
-
-  securityContext:
-    allowPrivilegeEscalation: false
-    capabilities:
-      drop:
-      - ALL
-    readOnlyRootFilesystem: true
-
-  nodeSelector: {}
-  tolerations: []
-  affinity: {}
-
 # Ingress configuration
 ingress:
   enabled: true
@@ -164,18 +111,18 @@ ingress:
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
   hosts:
-    - host: nla.example.com
+    - host: mcp.example.com
       paths:
         - path: /
           pathType: Prefix
   tls:
-    - secretName: pgedge-nla-tls
+    - secretName: pgedge-postgres-mcp-tls
       hosts:
-        - nla.example.com
+        - mcp.example.com
 
-# NetworkPolicies that admit traffic to the web pods only from the ingress
-# controller, and to the server only from the web pods. They take effect
-# only with a network plugin that enforces them.
+# A NetworkPolicy that admits traffic to the server only from the ingress
+# controller. It takes effect only with a network plugin that enforces
+# policies, and it also blocks direct access from other pods.
 networkPolicy:
   enabled: true
   # Selects the ingress controller's pods; the default matches the
@@ -193,11 +140,9 @@ secrets:
   # Password of the app role the server connects as (required)
   postgresPassword: ""
 
-  # LLM API keys
-  anthropicApiKey: ""
+  # Embedding provider API keys
   openaiApiKey: ""
   geminiApiKey: ""
-  # Knowledgebase embedding key for Voyage AI
   voyageApiKey: ""
 
 # Service Account

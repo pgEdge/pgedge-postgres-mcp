@@ -345,7 +345,7 @@ server service from earlier versions of this example, which was named
 ## Kubernetes Deployment (Helm Chart)
 
 A complete Helm chart is available at
-[examples/helm/pgedge-nla/](examples/helm/pgedge-nla/).
+[examples/helm/pgedge-postgres-mcp/](examples/helm/pgedge-postgres-mcp/).
 
 ### Chart Features
 
@@ -359,34 +359,33 @@ A complete Helm chart is available at
 
 ```bash
 # Install from local chart
-helm install pgedge-nla examples/helm/pgedge-nla \
+helm install pgedge-postgres-mcp examples/helm/pgedge-postgres-mcp \
   --namespace pgedge \
   --create-namespace \
-  --set secrets.postgresPassword="your-secure-password" \
-  --set secrets.anthropicApiKey="your-api-key"
+  --set secrets.postgresPassword="your-secure-password"
 
 # Install with production values
-helm install pgedge-nla examples/helm/pgedge-nla \
+helm install pgedge-postgres-mcp examples/helm/pgedge-postgres-mcp \
   --namespace pgedge \
   --create-namespace \
-  -f examples/helm/pgedge-nla/values-production.yaml
+  -f examples/helm/pgedge-postgres-mcp/values-production.yaml
 
 # Upgrade
-helm upgrade pgedge-nla examples/helm/pgedge-nla \
+helm upgrade pgedge-postgres-mcp examples/helm/pgedge-postgres-mcp \
   --namespace pgedge \
   -f values.yaml
 
 # Uninstall
-helm uninstall pgedge-nla --namespace pgedge
+helm uninstall pgedge-postgres-mcp --namespace pgedge
 ```
 
 ### Configuration
 
 The chart includes two values files:
 
-- **[values.yaml](examples/helm/pgedge-nla/values.yaml)** - Default
+- **[values.yaml](examples/helm/pgedge-postgres-mcp/values.yaml)** - Default
   configuration for development/testing
-- **[values-production.yaml](examples/helm/pgedge-nla/values-production.yaml)**
+- **[values-production.yaml](examples/helm/pgedge-postgres-mcp/values-production.yaml)**
   - Production-ready configuration with:
   - Higher replica counts
   - Resource limits and autoscaling
@@ -441,7 +440,7 @@ server:
       value: /var/lib/pgedge/mcp-server
 ```
 
-See the [Helm chart README](examples/helm/pgedge-nla/README.md) for complete
+See the [Helm chart README](examples/helm/pgedge-postgres-mcp/README.md) for complete
 documentation.
 
 ---
@@ -737,5 +736,5 @@ kubectl top pods -n pgedge
 kubectl describe pod pgedge-postgres-mcp-xxx -n pgedge | grep -A 5 Events
 
 # Increase resources in values.yaml and upgrade
-helm upgrade pgedge-nla examples/helm/pgedge-nla -f values.yaml
+helm upgrade pgedge-postgres-mcp examples/helm/pgedge-postgres-mcp -f values.yaml
 ```

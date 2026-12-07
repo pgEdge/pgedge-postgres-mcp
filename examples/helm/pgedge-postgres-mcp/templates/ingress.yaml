@@ -2,9 +2,9 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "pgedge-nla.fullname" . }}
+  name: {{ include "pgedge-postgres-mcp.fullname" . }}
   labels:
-    {{- include "pgedge-nla.labels" . | nindent 4 }}
+    {{- include "pgedge-postgres-mcp.labels" . | nindent 4 }}
   {{- with .Values.ingress.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -33,9 +33,9 @@ spec:
             pathType: {{ .pathType }}
             backend:
               service:
-                name: {{ include "pgedge-nla.fullname" $ }}-web
+                name: {{ include "pgedge-postgres-mcp.fullname" $ }}-server
                 port:
-                  number: 80
+                  number: 8080
           {{- end }}
     {{- end }}
 {{- end }}

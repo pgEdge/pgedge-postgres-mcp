@@ -1,9 +1,9 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "pgedge-nla.fullname" . }}-server
+  name: {{ include "pgedge-postgres-mcp.fullname" . }}-server
   labels:
-    {{- include "pgedge-nla.labels" . | nindent 4 }}
+    {{- include "pgedge-postgres-mcp.labels" . | nindent 4 }}
     app.kubernetes.io/component: server
 spec:
   # One replica only: the server keeps its users, tokens and sessions in its
@@ -14,7 +14,7 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      {{- include "pgedge-nla.selectorLabels" . | nindent 6 }}
+      {{- include "pgedge-postgres-mcp.selectorLabels" . | nindent 6 }}
       app.kubernetes.io/component: server
   template:
     metadata:
@@ -25,10 +25,10 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       labels:
-        {{- include "pgedge-nla.selectorLabels" . | nindent 8 }}
+        {{- include "pgedge-postgres-mcp.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: server
     spec:
-      serviceAccountName: {{ include "pgedge-nla.serviceAccountName" . }}
+      serviceAccountName: {{ include "pgedge-postgres-mcp.serviceAccountName" . }}
       automountServiceAccountToken: false
       securityContext:
         {{- toYaml .Values.server.podSecurityContext | nindent 8 }}
@@ -38,14 +38,14 @@ spec:
       # Existing files are left alone.
       initContainers:
       - name: init-auth-files
-        image: {{ include "pgedge-nla.serverImage" . | quote }}
+        image: {{ include "pgedge-postgres-mcp.serverImage" . | quote }}
         imagePullPolicy: {{ .Values.server.image.pullPolicy }}
         command:
         - /bin/sh
         - -c
         - |
           umask 077
-          cd {{ include "pgedge-nla.dataDir" . }}
+          cd {{ include "pgedge-postgres-mcp.dataDir" . }}
           [ -e tokens.json ] || printf 'tokens: {}\n' > tokens.json
           [ -e users.json ] || printf 'users: {}\n' > users.json
         resources:
@@ -54,10 +54,10 @@ spec:
           {{- toYaml .Values.server.securityContext | nindent 10 }}
         volumeMounts:
         - name: data
-          mountPath: {{ include "pgedge-nla.dataDir" . }}
+          mountPath: {{ include "pgedge-postgres-mcp.dataDir" . }}
       containers:
       - name: server
-        image: {{ include "pgedge-nla.serverImage" . | quote }}
+        image: {{ include "pgedge-postgres-mcp.serverImage" . | quote }}
         imagePullPolicy: {{ .Values.server.image.pullPolicy }}
         # Run the server directly, because the image's entrypoint script
         # needs root.
@@ -71,32 +71,26 @@ spec:
         - name: PGEDGE_DB_PASSWORD
           valueFrom:
             secretKeyRef:
-              name: {{ include "pgedge-nla.fullname" . }}-secret
+              name: {{ include "pgedge-postgres-mcp.fullname" . }}-secret
               key: postgres-password
-        - name: ANTHROPIC_API_KEY
-          valueFrom:
-            secretKeyRef:
-              name: {{ include "pgedge-nla.fullname" . }}-secret
-              key: anthropic-api-key
-              optional: true
         - name: OPENAI_API_KEY
           valueFrom:
             secretKeyRef:
-              name: {{ include "pgedge-nla.fullname" . }}-secret
+              name: {{ include "pgedge-postgres-mcp.fullname" . }}-secret
               key: openai-api-key
               optional: true
         - name: GEMINI_API_KEY
           valueFrom:
             secretKeyRef:
-              name: {{ include "pgedge-nla.fullname" . }}-secret
+              name: {{ include "pgedge-postgres-mcp.fullname" . }}-secret
               key: gemini-api-key
               optional: true
-        # The knowledgebase's embedding keys fall back to the three above,
+        # The embedding keys fall back to the OpenAI and Gemini keys above,
         # so only Voyage AI needs one of its own.
         - name: VOYAGE_API_KEY
           valueFrom:
             secretKeyRef:
-              name: {{ include "pgedge-nla.fullname" . }}-secret
+              name: {{ include "pgedge-postgres-mcp.fullname" . }}-secret
               key: voyage-api-key
               optional: true
         volumeMounts:
@@ -104,7 +98,7 @@ spec:
           mountPath: /etc/pgedge
           readOnly: true
         - name: data
-          mountPath: {{ include "pgedge-nla.dataDir" . }}
+          mountPath: {{ include "pgedge-postgres-mcp.dataDir" . }}
         - name: tmp
           mountPath: /tmp
         {{- if and .Values.server.knowledgebase.enabled (not .Values.server.knowledgebase.useBuiltIn) }}
@@ -132,11 +126,14 @@ spec:
       volumes:
       - name: config
         configMap:
-          name: {{ include "pgedge-nla.fullname" . }}-server-config
+          name: {{ include "pgedge-postgres-mcp.fullname" . }}-server-config
       - name: data
-        {{- if .Values.server.persistence.enabled }}
+        {{- if .Values.server.persistence.existingClaim }}
         persistentVolumeClaim:
-          claimName: {{ include "pgedge-nla.fullname" . }}-server-data
+          claimName: {{ .Values.server.persistence.existingClaim }}
+        {{- else if .Values.server.persistence.enabled }}
+        persistentVolumeClaim:
+          claimName: {{ include "pgedge-postgres-mcp.fullname" . }}-server-data
         {{- else }}
         emptyDir: {}
         {{- end }}

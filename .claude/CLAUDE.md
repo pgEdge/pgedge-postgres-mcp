@@ -235,7 +235,7 @@ The minimal set of places to update:
 - `docs/changelog.md`, which needs a new release heading with the date, and
   the entries moved out of `[Unreleased]`.
 
-- `examples/helm/pgedge-nla/Chart.yaml`, in both `version` and
+- `examples/helm/pgedge-postgres-mcp/Chart.yaml`, in both `version` and
   `appVersion`.
 
 - The git tag itself, which is what the release workflow and the RPM and
