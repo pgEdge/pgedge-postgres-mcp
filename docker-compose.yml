@@ -101,6 +101,8 @@ services:
             - PGEDGE_DB_10_PASSWORD=${PGEDGE_DB_10_PASSWORD:-}
             - PGEDGE_DB_10_SSLMODE=${PGEDGE_DB_10_SSLMODE:-}
             - PGEDGE_DB_10_ALLOW_WRITES=${PGEDGE_DB_10_ALLOW_WRITES:-}
+            # LLM database switching (for multi-database setups)
+            - PGEDGE_LLM_DB_SWITCHING=${PGEDGE_LLM_DB_SWITCHING:-false}
             # Embedding configuration
             - PGEDGE_EMBEDDING_ENABLED=${PGEDGE_EMBEDDING_ENABLED:-true}
             - PGEDGE_EMBEDDING_PROVIDER=${PGEDGE_EMBEDDING_PROVIDER:-ollama}
