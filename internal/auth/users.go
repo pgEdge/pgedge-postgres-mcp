@@ -73,8 +73,10 @@ type UserStore struct {
 // StartRevocationRetry retries any OAuth revocation that failed to save,
 // every interval until the returned function is called, which is safe to
 // call more than once. It retries once before returning, so a revocation
-// left unsaved by an earlier run is made good before the server serves
-// anything.
+// that failed whilst the server was starting is not left waiting for the
+// first tick. The queue is held in memory only, so a revocation left
+// unsaved by an earlier run is caught instead by the StaleSubjects
+// comparison at start-up.
 func (s *UserStore) StartRevocationRetry(interval time.Duration) (stop func()) {
 	if interval <= 0 {
 		return func() {}

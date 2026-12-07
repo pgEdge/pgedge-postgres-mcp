@@ -26,7 +26,7 @@ const (
 	// IPAddressContextKey is the context key for storing the client IP address
 	IPAddressContextKey contextKey = "ip_address"
 
-	// UsernameContextKey is the context key for storing the session username
+	// UsernameContextKey is the context key for storing the authenticated username
 	UsernameContextKey contextKey = "username"
 
 	// IsAPITokenContextKey is the context key for indicating if auth was via API token
@@ -65,7 +65,7 @@ func GetIPAddressFromContext(ctx context.Context) string {
 	return ""
 }
 
-// GetUsernameFromContext retrieves the session username from the request context
+// GetUsernameFromContext retrieves the authenticated username from the request context
 // Returns empty string if no username is found (e.g., API token or unauthenticated request)
 func GetUsernameFromContext(ctx context.Context) string {
 	if username, ok := ctx.Value(UsernameContextKey).(string); ok {

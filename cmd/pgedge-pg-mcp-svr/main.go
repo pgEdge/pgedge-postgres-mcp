@@ -508,10 +508,13 @@ func main() {
 		}
 
 		// Open the auth database, which holds OAuth state across restarts.
-		// The server refuses to start without it, rather than silently
-		// running with state that vanishes on restart. The close is registered here, before the OAuth server's
-		// own deferred Close, so that it runs after it.
-		if userStore != nil || cfg.HTTP.Auth.OAuthActive() {
+		// Only the OAuth server and the password fingerprint check on its
+		// restored state use it, so it is opened only when OAuth is
+		// active. The server refuses to start without it, rather than
+		// silently running with state that vanishes on restart. The close
+		// is registered here, before the OAuth server's own deferred
+		// Close, so that it runs after it.
+		if cfg.HTTP.Auth.OAuthActive() {
 			// Hold the data directory's lock for the life of the
 			// process, so that a second server on the same auth.db
 			// refuses to start rather than honouring tokens that this
@@ -549,7 +552,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "Auth database: %s\n", dbPath)
 		}
 
-		if userStore != nil && authDB != nil {
+		if userStore != nil && cfg.HTTP.Auth.OAuthActive() {
 			// Retry any OAuth revocation that failed to save, once now
 			// and then every minute.
 			stopRevocationRetry := userStore.StartRevocationRetry(time.Minute)

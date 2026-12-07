@@ -112,3 +112,46 @@ func TestRevokeOAuth_KeepsMarkAddedWhilstInFlight(t *testing.T) {
 		t.Fatal("alice still pending after a revocation begun after her mark")
 	}
 }
+
+func TestStartRevocationRetry_TickerRetries(t *testing.T) {
+	us := InitializeUserStore()
+	mustAdd(t, us, "alice")
+
+	var mu sync.Mutex
+	failing := true
+	us.SetRevocationHook(func(string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if failing {
+			return errUnsaved
+		}
+		return nil
+	})
+	noErr(t, us.UpdateUser("alice", "another-fake-password", ""))
+
+	pending := func() bool {
+		us.mu.RLock()
+		defer us.mu.RUnlock()
+		_, ok := us.unsavedRevocations["alice"]
+		return ok
+	}
+
+	// The immediate retry fails too, so alice stays queued.
+	stop := us.StartRevocationRetry(5 * time.Millisecond)
+	defer stop()
+	if !pending() {
+		t.Fatal("alice should still be unsaved whilst the hook fails")
+	}
+
+	mu.Lock()
+	failing = false
+	mu.Unlock()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for pending() {
+		if time.Now().After(deadline) {
+			t.Fatal("the ticker never retried the unsaved revocation")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
