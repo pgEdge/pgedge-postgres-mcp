@@ -51,6 +51,10 @@ type Config struct {
 	// Data directory path (for conversation history, etc.)
 	DataDir string `yaml:"data_dir"`
 
+	// Warnings lists settings that were found but are no longer supported.
+	// LoadConfig fills it; the caller decides how to report them.
+	Warnings []string `yaml:"-"`
+
 	// Trace file path (for logging MCP requests/responses in JSONL format)
 	TraceFile string `yaml:"trace_file"`
 
@@ -202,6 +206,11 @@ type AuthConfig struct {
 
 	Methods AuthMethodsConfig `yaml:"methods"` // Which authentication methods are enabled
 	OAuth   OAuthConfig       `yaml:"oauth"`   // OAuth 2.0 authorisation server settings
+
+	// passwordLoginSet records that the removed password_login method was
+	// configured, so validation can explain a resulting lack of any usable
+	// method. LoadConfig sets it; it is never read from YAML.
+	passwordLoginSet bool
 }
 
 // AuthMethodsConfig controls which authentication methods are available.
@@ -636,8 +645,9 @@ func LoadConfig(configPath string, cliFlags CLIFlags) (*Config, error) {
 	cfg := defaultConfig()
 
 	// Load config file if it exists
+	var rawYAML []byte
 	if configPath != "" {
-		fileCfg, err := loadConfigFile(configPath)
+		fileCfg, raw, err := readConfigFile(configPath)
 		if err != nil {
 			// If file was explicitly specified, error out
 			if cliFlags.ConfigFileSet {
@@ -647,8 +657,14 @@ func LoadConfig(configPath string, cliFlags CLIFlags) (*Config, error) {
 		} else {
 			// Merge file config into defaults
 			mergeConfig(cfg, fileCfg)
+			rawYAML = raw
 		}
 	}
+
+	// Report settings that 2.0.0 no longer supports. The loader ignores
+	// unknown keys, so without this they would vanish silently.
+	cfg.Warnings = removedSettings(rawYAML, os.Getenv)
+	cfg.HTTP.Auth.passwordLoginSet = passwordLoginConfigured(rawYAML, os.Getenv)
 
 	// Override with environment variables
 	applyEnvironmentVariables(cfg)
@@ -816,17 +832,24 @@ func defaultConfig() *Config {
 
 // loadConfigFile loads configuration from a YAML file
 func loadConfigFile(path string) (*Config, error) {
+	cfg, _, err := readConfigFile(path)
+	return cfg, err
+}
+
+// readConfigFile parses a configuration file and also returns its raw bytes,
+// so that callers can inspect keys the Config struct no longer declares.
+func readConfigFile(path string) (*Config, []byte, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var cfg Config
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return nil, fmt.Errorf("failed to parse YAML: %w", err)
+		return nil, nil, fmt.Errorf("failed to parse YAML: %w", err)
 	}
 
-	return &cfg, nil
+	return &cfg, data, nil
 }
 
 // embeddingSectionSet reports whether a configuration source says anything at
@@ -1628,7 +1651,11 @@ func validateAuthConfig(a *AuthConfig) error {
 		return nil
 	}
 	if !a.Methods.APITokensEnabled() && !a.OAuthActive() {
-		return fmt.Errorf("http.auth.methods: at least one authentication method must be enabled (oauth also needs http.auth.oauth.issuer)")
+		msg := "http.auth.methods: at least one authentication method must be enabled (oauth also needs http.auth.oauth.issuer)"
+		if a.passwordLoginSet {
+			msg += "; the password_login method was removed in 2.0.0, so enable api_tokens or configure oauth, see " + UpgradeGuideURL
+		}
+		return fmt.Errorf("%s", msg)
 	}
 	if !a.OAuthActive() {
 		return nil

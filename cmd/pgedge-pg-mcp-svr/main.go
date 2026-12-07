@@ -410,6 +410,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Tell the operator about settings that no longer have any effect
+	for _, w := range cfg.Warnings {
+		fmt.Fprintf(os.Stderr, "WARNING: %s\n", w)
+	}
+
 	// Set default token file path if not specified and HTTP is enabled
 	if cfg.HTTP.Enabled && cfg.HTTP.Auth.TokenFile == "" {
 		cfg.HTTP.Auth.TokenFile = auth.GetDefaultTokenPath(execPath)

@@ -63,6 +63,10 @@ func (rc *ReloadableConfig) Reload() error {
 		return fmt.Errorf("invalid configuration: %w", err)
 	}
 
+	for _, w := range newConfig.Warnings {
+		fmt.Fprintf(os.Stderr, "WARNING: %s\n", w)
+	}
+
 	// Log what settings require restart (won't be applied)
 	rc.logRestartRequiredSettings(newConfig)
 
