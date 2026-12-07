@@ -9,7 +9,11 @@ pgEdge Natural Language Agent. The project produces two separate packages:
 As of 2.0.0 the command-line and web clients are no longer built or
 packaged. The `pgedge-postgres-mcp` package declares `Obsoletes` (RPM) and
 `Replaces`/`Breaks` (DEB) for `pgedge-nla-cli` and `pgedge-nla-web` below
-2.0.0, so upgrading removes the old client packages. The RPM spec is
+2.0.0, so upgrading removes the old client packages. On Debian and Ubuntu,
+`apt upgrade` holds the server back whilst the old clients are installed;
+use `apt full-upgrade` or `apt install pgedge-postgres-mcp` instead. An
+edited nginx configuration from the old web package is kept as `.rpmsave`
+(RPM) or left until purge (DEB). The RPM spec is
 `pkg/rpm/pgedge-postgres-mcp.spec`.
 
 ## Prerequisites for Building
@@ -46,7 +50,7 @@ bin/pgedge-postgres-mcp
 /var/lib/pgedge/nla-server/                 # Data directory (create empty)
                                             # - tokens.json (API tokens)
                                             # - users.json (user credentials)
-                                            # - conversations.db (chat history)
+                                            # - auth.db (OAuth state, when enabled)
 /var/log/pgedge/nla-server/                 # Log directory (create empty)
 ```
 
@@ -317,7 +321,7 @@ The MCP server stores persistent data in a directory specified by
 |------|-------------|
 | `tokens.json` | API authentication tokens |
 | `users.json` | User credentials (username/password) |
-| `conversations.db` | SQLite database for conversation history |
+| `auth.db` | SQLite database for OAuth state, created only when OAuth is enabled |
 
 ### Default Locations
 
@@ -417,7 +421,7 @@ Description: Pre-built knowledgebase database containing embeddings for
 /usr/lib/systemd/system/*           0644 root:root
 
 # Data directories
-/var/lib/pgedge/nla-server/         0750 pgedge:pgedge  # Data: tokens.json, users.json, conversations.db
+/var/lib/pgedge/nla-server/         0750 pgedge:pgedge  # Data: tokens.json, users.json, auth.db
 
 # Knowledgebase
 /usr/share/pgedge/nla-kb/           0755 root:root
