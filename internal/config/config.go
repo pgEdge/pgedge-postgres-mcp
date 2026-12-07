@@ -206,11 +206,6 @@ type AuthConfig struct {
 
 	Methods AuthMethodsConfig `yaml:"methods"` // Which authentication methods are enabled
 	OAuth   OAuthConfig       `yaml:"oauth"`   // OAuth 2.0 authorisation server settings
-
-	// passwordLoginSet records that the removed password_login method was
-	// configured, so validation can explain a resulting lack of any usable
-	// method. LoadConfig sets it; it is never read from YAML.
-	passwordLoginSet bool
 }
 
 // AuthMethodsConfig controls which authentication methods are available.
@@ -664,7 +659,6 @@ func LoadConfig(configPath string, cliFlags CLIFlags) (*Config, error) {
 	// Report settings that 2.0.0 no longer supports. The loader ignores
 	// unknown keys, so without this they would vanish silently.
 	cfg.Warnings = removedSettings(rawYAML, os.Getenv)
-	cfg.HTTP.Auth.passwordLoginSet = passwordLoginConfigured(rawYAML, os.Getenv)
 
 	// Override with environment variables
 	applyEnvironmentVariables(cfg)
@@ -680,7 +674,10 @@ func LoadConfig(configPath string, cliFlags CLIFlags) (*Config, error) {
 
 	// Validate final configuration
 	if err := validateConfig(cfg); err != nil {
-		return nil, fmt.Errorf("invalid configuration: %w", err)
+		// Return the configuration alongside the error so that the caller
+		// can still show cfg.Warnings about removed settings, which
+		// often explain why validation failed.
+		return cfg, fmt.Errorf("invalid configuration: %w", err)
 	}
 
 	return cfg, nil
@@ -1593,7 +1590,7 @@ func validateConfig(cfg *Config) error {
 		}
 	}
 
-	if err := validateAuthConfig(&cfg.HTTP.Auth); err != nil {
+	if err := validateAuthConfig(&cfg.HTTP.Auth, cfg.HTTP.Enabled); err != nil {
 		return err
 	}
 
@@ -1646,16 +1643,14 @@ var cssHexColour = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-
 // OAuth authorisation server block when it is active. It returns nil
 // whenever authentication as a whole is disabled, since none of these
 // settings then have any effect.
-func validateAuthConfig(a *AuthConfig) error {
+func validateAuthConfig(a *AuthConfig, httpEnabled bool) error {
 	if !a.Enabled {
 		return nil
 	}
-	if !a.Methods.APITokensEnabled() && !a.OAuthActive() {
-		msg := "http.auth.methods: at least one authentication method must be enabled (oauth also needs http.auth.oauth.issuer)"
-		if a.passwordLoginSet {
-			msg += "; the password_login method was removed in 2.0.0, so enable api_tokens or configure oauth, see " + UpgradeGuideURL
-		}
-		return fmt.Errorf("%s", msg)
+	// Authentication only applies to HTTP mode, so a stdio-only
+	// configuration need not have a usable method.
+	if httpEnabled && !a.Methods.APITokensEnabled() && !a.OAuthActive() {
+		return fmt.Errorf("http.auth.methods: at least one authentication method must be enabled (oauth also needs http.auth.oauth.issuer); password_login, which was on by default in 1.x, was removed in 2.0.0, so enable api_tokens or configure oauth, see %s", UpgradeGuideURL)
 	}
 	if !a.OAuthActive() {
 		return nil

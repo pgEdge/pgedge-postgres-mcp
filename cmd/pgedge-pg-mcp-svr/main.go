@@ -406,6 +406,13 @@ func main() {
 	// Load configuration (empty path means no config file, will use env vars and defaults)
 	cfg, err := config.LoadConfig(configPathForLoad, cliFlags)
 	if err != nil {
+		// A refused configuration still carries warnings about removed
+		// settings, which often explain the refusal.
+		if cfg != nil {
+			for _, w := range cfg.Warnings {
+				fmt.Fprintf(os.Stderr, "WARNING: %s\n", w)
+			}
+		}
 		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
 		os.Exit(1)
 	}

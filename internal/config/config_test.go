@@ -2360,6 +2360,21 @@ http:
 	}
 }
 
+func TestNoUsableMethodAllowedWhenHTTPDisabled(t *testing.T) {
+	_, err := loadConfigFromYAMLErr(t, `
+http:
+  enabled: false
+  auth:
+    enabled: true
+    methods:
+      api_tokens: false
+      oauth: false
+`)
+	if err != nil {
+		t.Fatalf("stdio-only config should not need an auth method: %v", err)
+	}
+}
+
 func TestAllMethodsDisabledRejected(t *testing.T) {
 	_, err := loadConfigFromYAMLErr(t, `
 http:

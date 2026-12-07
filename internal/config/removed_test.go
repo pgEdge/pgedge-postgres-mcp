@@ -164,18 +164,22 @@ func TestLoadConfig_PasswordLoginViaEnvRefuses(t *testing.T) {
 	}
 }
 
-func TestLoadConfig_NoUsableMethodWithoutPasswordLoginHasNoRemovalNote(t *testing.T) {
+func TestLoadConfig_NoUsableMethodAlwaysCarriesRemovalNote(t *testing.T) {
 	t.Setenv("PGEDGE_AUTH_METHOD_PASSWORD_LOGIN", "")
 	t.Setenv("PGEDGE_AUTH_METHOD_API_TOKENS", "")
 	t.Setenv("PGEDGE_AUTH_METHOD_OAUTH", "")
 
+	// password_login was on by default in 1.x, so the note is needed even
+	// when the configuration never mentions it.
 	path := writePasswordLoginConfig(t, "            api_tokens: false\n")
 	_, err := LoadConfig(path, CLIFlags{ConfigFileSet: true, ConfigFile: path})
 	if err == nil {
 		t.Fatal("expected an error when no method is usable")
 	}
-	if strings.Contains(err.Error(), "password_login") {
-		t.Errorf("error should not mention password_login when it was never set: %v", err)
+	for _, s := range []string{"password_login", UpgradeGuideURL} {
+		if !strings.Contains(err.Error(), s) {
+			t.Errorf("error %q does not mention %q", err, s)
+		}
 	}
 }
 

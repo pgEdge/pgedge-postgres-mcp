@@ -84,15 +84,6 @@ func lookupYAMLPath(doc map[string]any, path ...string) bool {
 	return false
 }
 
-// passwordLoginConfigured reports whether the YAML document or the
-// environment still sets the removed password_login auth method.
-func passwordLoginConfigured(rawYAML []byte, getenv func(string) string) bool {
-	if getenv(passwordLoginEnvVar) != "" {
-		return true
-	}
-	return lookupYAMLPath(parseRawYAML(rawYAML), "http", "auth", "methods", "password_login")
-}
-
 // removedSettings returns one warning for each setting that 2.0.0 no longer
 // supports: removed YAML keys first, then removed environment variables in
 // sorted order. It returns nil when nothing stale is found.
