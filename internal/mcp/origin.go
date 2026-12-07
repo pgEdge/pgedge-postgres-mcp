@@ -43,8 +43,8 @@ import (
 
 // defaultAllowedOrigins matches an origin served from the loopback
 // interface on any port, under either scheme. This is the out-of-the-box
-// policy: the bundled web client, and an MCP client with a browser-based
-// UI, are reached over localhost during ordinary local use, whereas a
+// policy: an MCP client with a browser-based UI is reached over localhost
+// during ordinary local use, whereas a
 // deployment published under a real hostname is expected to name that
 // hostname in configuration.
 var defaultLoopbackHosts = map[string]bool{

@@ -37,17 +37,6 @@ const (
 	// HealthCheckPath is the path for the health check endpoint (bypasses authentication)
 	HealthCheckPath = "/health"
 
-	// UserInfoPath is the path for the user info endpoint (bypasses auth to return auth status)
-	UserInfoPath = "/api/user/info"
-
-	// LogoutPath is the path that ends the presented password-login
-	// session. It bypasses auth so that it answers 204 whether or not
-	// the token is still live, which gives no oracle for its validity.
-	LogoutPath = "/api/user/logout"
-
-	// OpenAPIPath is the path for the OpenAPI specification endpoint (public for API discoverability)
-	OpenAPIPath = "/api/openapi.json"
-
 	// OAuthMetadataPath and OAuthProtectedResourcePath are the two
 	// RFC 8414 and RFC 9728 discovery documents. They bypass
 	// authentication whether or not OAuth is switched on, so that a

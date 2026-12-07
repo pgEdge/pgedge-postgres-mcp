@@ -46,17 +46,6 @@ func TestDefaultConfig(t *testing.T) {
 		t.Errorf("Expected default embedding provider 'ollama', got %s", cfg.Embedding.Provider)
 	}
 
-	// Test LLM defaults
-	if cfg.LLM.Enabled {
-		t.Error("Expected LLM to be disabled by default")
-	}
-	if cfg.LLM.MaxTokens != 4096 {
-		t.Errorf("Expected default max tokens 4096, got %d", cfg.LLM.MaxTokens)
-	}
-	if cfg.LLM.Model != "claude-sonnet-5-5" {
-		t.Errorf("Expected default LLM model claude-sonnet-5-5, got %s", cfg.LLM.Model)
-	}
-
 	// Test knowledgebase defaults
 	if cfg.Knowledgebase.Enabled {
 		t.Error("Expected knowledgebase to be disabled by default")
@@ -708,12 +697,11 @@ databases:
 	}
 }
 
-// TestLoadConfigWithRetiredTemperature covers the compatibility promise made
-// when the llm.temperature option was retired: an existing configuration file
-// that still sets it must load without complaint, the option simply having no
-// effect. The server no longer sends a temperature at all, leaving the choice
-// to the provider, because several current models reject the parameter.
-func TestLoadConfigWithRetiredTemperature(t *testing.T) {
+// TestLoadConfigWithRemovedLLMSection checks that a configuration file written
+// for 1.x, which still carries the llm: section removed in 2.0.0, loads and
+// leaves the settings that are still supported intact. Warning about the
+// section is covered with the other stale-setting checks.
+func TestLoadConfigWithRemovedLLMSection(t *testing.T) {
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "config.yaml")
 
@@ -731,9 +719,8 @@ databases:
 llm:
     enabled: true
     provider: anthropic
-    model: claude-opus-5
+    model: example-model
     max_tokens: 2048
-    temperature: 0.7
 `
 	if err := os.WriteFile(configPath, []byte(configContent), 0644); err != nil {
 		t.Fatalf("failed to write config file: %v", err)
@@ -742,18 +729,11 @@ llm:
 	flags := CLIFlags{ConfigFileSet: true, ConfigFile: configPath}
 	cfg, err := LoadConfig(configPath, flags)
 	if err != nil {
-		t.Fatalf("a config carrying the retired temperature option should still load: %v", err)
+		t.Fatalf("a config carrying the removed llm section should still load: %v", err)
 	}
 
-	// The rest of the llm block must survive alongside the ignored option.
-	if !cfg.LLM.Enabled {
-		t.Error("expected LLM to be enabled")
-	}
-	if cfg.LLM.Model != "claude-opus-5" {
-		t.Errorf("expected model 'claude-opus-5', got %q", cfg.LLM.Model)
-	}
-	if cfg.LLM.MaxTokens != 2048 {
-		t.Errorf("expected max tokens 2048, got %d", cfg.LLM.MaxTokens)
+	if len(cfg.Databases) != 1 || cfg.Databases[0].Name != "testdb" {
+		t.Errorf("expected the testdb database to load, got %+v", cfg.Databases)
 	}
 }
 
@@ -829,10 +809,6 @@ func TestMergeConfig(t *testing.T) {
 func TestMergePerAttemptTimeout(t *testing.T) {
 	dest := defaultConfig()
 	src := &Config{
-		LLM: LLMConfig{
-			Provider:          "anthropic",
-			PerAttemptTimeout: 25,
-		},
 		Embedding: EmbeddingConfig{
 			Provider:          "voyage",
 			PerAttemptTimeout: 12,
@@ -846,9 +822,6 @@ func TestMergePerAttemptTimeout(t *testing.T) {
 
 	mergeConfig(dest, src)
 
-	if dest.LLM.PerAttemptTimeout != 25 {
-		t.Errorf("LLM.PerAttemptTimeout = %d, want 25", dest.LLM.PerAttemptTimeout)
-	}
 	if dest.Embedding.PerAttemptTimeout != 12 {
 		t.Errorf("Embedding.PerAttemptTimeout = %d, want 12", dest.Embedding.PerAttemptTimeout)
 	}
@@ -860,75 +833,9 @@ func TestMergePerAttemptTimeout(t *testing.T) {
 // A configuration source is free to set a single subordinate field and say
 // nothing about the provider or the enabled flag. Gating the section on those
 // two alone discarded the whole source, so a file that named only a base URL
-// or a key file was silently ignored.
-func TestMergeLLMSectionWithoutProviderOrEnabled(t *testing.T) {
-	tests := []struct {
-		name string
-		src  LLMConfig
-		want func(*testing.T, *LLMConfig)
-	}{
-		{
-			name: "base URL alone",
-			src:  LLMConfig{GeminiBaseURL: "https://gemini.proxy.example.com"},
-			want: func(t *testing.T, got *LLMConfig) {
-				if got.GeminiBaseURL != "https://gemini.proxy.example.com" {
-					t.Errorf("LLM.GeminiBaseURL = %q, want the merged value", got.GeminiBaseURL)
-				}
-			},
-		},
-		{
-			name: "key file alone",
-			src:  LLMConfig{AnthropicAPIKeyFile: "/etc/pgedge/anthropic.key"},
-			want: func(t *testing.T, got *LLMConfig) {
-				if got.AnthropicAPIKeyFile != "/etc/pgedge/anthropic.key" {
-					t.Errorf("LLM.AnthropicAPIKeyFile = %q, want the merged value", got.AnthropicAPIKeyFile)
-				}
-			},
-		},
-		{
-			name: "max tokens alone",
-			src:  LLMConfig{MaxTokens: 8192},
-			want: func(t *testing.T, got *LLMConfig) {
-				if got.MaxTokens != 8192 {
-					t.Errorf("LLM.MaxTokens = %d, want the merged value", got.MaxTokens)
-				}
-			},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			dest := defaultConfig()
-			mergeConfig(dest, &Config{LLM: tc.src})
-			tc.want(t, &dest.LLM)
-		})
-	}
-}
-
-// The enabled flag is a plain bool, so an omitted one is indistinguishable
-// from an explicit false. Now that a source setting only a subordinate field
-// merges at all, copying the flag unconditionally would let such a source
-// switch off an LLM that another source had turned on.
-func TestMergeLLMEnabledSurvivesASubordinateOnlySource(t *testing.T) {
-	dest := defaultConfig()
-	dest.LLM.Enabled = true
-	dest.LLM.Provider = "anthropic"
-
-	mergeConfig(dest, &Config{LLM: LLMConfig{GeminiBaseURL: "https://gemini.proxy.example.com"}})
-
-	if !dest.LLM.Enabled {
-		t.Error("LLM.Enabled = false, want it left enabled by a source that says nothing about it")
-	}
-	if dest.LLM.Provider != "anthropic" {
-		t.Errorf("LLM.Provider = %q, want it left alone", dest.LLM.Provider)
-	}
-	if dest.LLM.GeminiBaseURL != "https://gemini.proxy.example.com" {
-		t.Errorf("LLM.GeminiBaseURL = %q, want the merged value", dest.LLM.GeminiBaseURL)
-	}
-}
-
-// The embedding section carried the identical guard, so it merges on the same
-// terms and needs the same two guarantees.
+// or a key file was silently ignored. The enabled flag is a plain bool, so an
+// omitted one is indistinguishable from an explicit false and must not switch
+// off an embedding provider that another source had turned on.
 func TestMergeEmbeddingSectionWithoutProviderOrEnabled(t *testing.T) {
 	dest := defaultConfig()
 	dest.Embedding.Enabled = true
@@ -949,113 +856,30 @@ func TestMergeEmbeddingSectionWithoutProviderOrEnabled(t *testing.T) {
 // relaxed guard from turning every merge into a full overwrite.
 func TestMergeEmptySourceLeavesTheConfigurationAlone(t *testing.T) {
 	dest := defaultConfig()
-	dest.LLM.Enabled = true
-	dest.LLM.Provider = "openai"
-	dest.LLM.MaxTokens = 1234
-	before := dest.LLM
+	dest.Embedding.Enabled = true
+	dest.Embedding.Provider = "openai"
+	dest.Embedding.PerAttemptTimeout = 1234
+	before := dest.Embedding
 
 	mergeConfig(dest, &Config{})
 
-	if dest.LLM != before {
-		t.Errorf("LLM = %+v after an empty merge, want it unchanged at %+v", dest.LLM, before)
+	if dest.Embedding != before {
+		t.Errorf("Embedding = %+v after an empty merge, want it unchanged at %+v", dest.Embedding, before)
 	}
 }
 
-func TestMergeLLMBaseURLs(t *testing.T) {
-	dest := defaultConfig()
-	src := &Config{
-		LLM: LLMConfig{
-			Provider:         "gemini",
-			AnthropicBaseURL: "https://anthropic.proxy.example.com",
-			OpenAIBaseURL:    "https://openai.proxy.example.com",
-			GeminiBaseURL:    "https://gemini.proxy.example.com",
-		},
-	}
-
-	mergeConfig(dest, src)
-
-	if dest.LLM.AnthropicBaseURL != "https://anthropic.proxy.example.com" {
-		t.Errorf("LLM.AnthropicBaseURL = %q, want the merged value", dest.LLM.AnthropicBaseURL)
-	}
-	if dest.LLM.OpenAIBaseURL != "https://openai.proxy.example.com" {
-		t.Errorf("LLM.OpenAIBaseURL = %q, want the merged value", dest.LLM.OpenAIBaseURL)
-	}
-	if dest.LLM.GeminiBaseURL != "https://gemini.proxy.example.com" {
-		t.Errorf("LLM.GeminiBaseURL = %q, want the merged value", dest.LLM.GeminiBaseURL)
-	}
-
-	// An empty source value must leave an already merged value alone.
-	mergeConfig(dest, &Config{LLM: LLMConfig{Provider: "gemini"}})
-	if dest.LLM.GeminiBaseURL != "https://gemini.proxy.example.com" {
-		t.Errorf("LLM.GeminiBaseURL = %q after an empty merge, want it preserved", dest.LLM.GeminiBaseURL)
-	}
-}
-
-func TestApplyEnvironmentVariables_LLMBaseURLs(t *testing.T) {
-	t.Setenv("PGEDGE_ANTHROPIC_BASE_URL", "https://anthropic.proxy.example.com")
-	t.Setenv("PGEDGE_OPENAI_BASE_URL", "https://openai.proxy.example.com")
-	t.Setenv("PGEDGE_GEMINI_BASE_URL", "https://gemini.proxy.example.com")
+// TestGeminiEmbeddingBaseURLFromEnv checks that the Gemini embedding base URL
+// is read from the variable carrying the _EMBEDDING_ infix.
+func TestGeminiEmbeddingBaseURLFromEnv(t *testing.T) {
+	t.Setenv("PGEDGE_GEMINI_EMBEDDING_BASE_URL", "https://embed.proxy.example.com")
 
 	cfg := defaultConfig()
 	applyEnvironmentVariables(cfg)
 
-	if cfg.LLM.AnthropicBaseURL != "https://anthropic.proxy.example.com" {
-		t.Errorf("LLM.AnthropicBaseURL = %q, want the environment value", cfg.LLM.AnthropicBaseURL)
+	if cfg.Embedding.GeminiBaseURL != "https://embed.proxy.example.com" {
+		t.Errorf("Embedding.GeminiBaseURL = %q, want the environment value",
+			cfg.Embedding.GeminiBaseURL)
 	}
-	if cfg.LLM.OpenAIBaseURL != "https://openai.proxy.example.com" {
-		t.Errorf("LLM.OpenAIBaseURL = %q, want the environment value", cfg.LLM.OpenAIBaseURL)
-	}
-	if cfg.LLM.GeminiBaseURL != "https://gemini.proxy.example.com" {
-		t.Errorf("LLM.GeminiBaseURL = %q, want the environment value", cfg.LLM.GeminiBaseURL)
-	}
-}
-
-// TestGeminiBaseURLNamespaces guards the naming split between the chat side
-// and the embedding side. The embedding providers deliberately carry an
-// _EMBEDDING_ infix so that PGEDGE_GEMINI_BASE_URL stays free for the LLM,
-// and neither variable may bleed into the other's configuration. Both
-// directions are now observable, since Gemini embedding support supplies the
-// embedding half of the pair.
-func TestGeminiBaseURLNamespaces(t *testing.T) {
-	t.Run("embedding variable leaves the LLM base URL alone", func(t *testing.T) {
-		t.Setenv("PGEDGE_GEMINI_BASE_URL", "")
-		t.Setenv("PGEDGE_GEMINI_EMBEDDING_BASE_URL", "https://embed.proxy.example.com")
-
-		cfg := defaultConfig()
-		applyEnvironmentVariables(cfg)
-
-		if cfg.LLM.GeminiBaseURL != "" {
-			t.Errorf("LLM.GeminiBaseURL = %q, want it untouched by the embedding variable",
-				cfg.LLM.GeminiBaseURL)
-		}
-		if cfg.Embedding.GeminiBaseURL != "https://embed.proxy.example.com" {
-			t.Errorf("Embedding.GeminiBaseURL = %q, want the environment value",
-				cfg.Embedding.GeminiBaseURL)
-		}
-	})
-
-	t.Run("LLM variable leaves the embedding settings alone", func(t *testing.T) {
-		t.Setenv("PGEDGE_GEMINI_EMBEDDING_BASE_URL", "")
-		t.Setenv("PGEDGE_GEMINI_BASE_URL", "https://gemini.proxy.example.com")
-
-		cfg := defaultConfig()
-		before := cfg.Embedding
-		applyEnvironmentVariables(cfg)
-
-		if cfg.LLM.GeminiBaseURL != "https://gemini.proxy.example.com" {
-			t.Errorf("LLM.GeminiBaseURL = %q, want the environment value", cfg.LLM.GeminiBaseURL)
-		}
-		// Gemini embedding support landed separately, so the embedding block
-		// now has a Gemini base URL of its own; the LLM variable must leave
-		// it, and the rest of the block, alone.
-		if cfg.Embedding.GeminiBaseURL != "" {
-			t.Errorf("Embedding.GeminiBaseURL = %q, want it untouched by the LLM variable",
-				cfg.Embedding.GeminiBaseURL)
-		}
-		if cfg.Embedding != before {
-			t.Errorf("Embedding config = %+v, want it unchanged at %+v", cfg.Embedding, before)
-		}
-	})
 }
 
 func TestApplyCLIFlags(t *testing.T) {
@@ -1265,7 +1089,7 @@ func TestMergeAllowedOrigins(t *testing.T) {
 
 	// An empty list must not clear a value already merged in, or a later
 	// partial config file would silently narrow the policy back to
-	// loopback and lock out the deployment's own web client.
+	// loopback and lock out the deployment's own browser-based MCP client.
 	mergeConfig(dest, &Config{})
 	if len(dest.HTTP.AllowedOrigins) != 1 {
 		t.Errorf("expected the configured origin to remain, got %v", dest.HTTP.AllowedOrigins)
@@ -2087,9 +1911,6 @@ func TestNamedDatabaseConfig_Validate(t *testing.T) {
 
 func TestPerAttemptTimeoutDefaults(t *testing.T) {
 	cfg := defaultConfig()
-	if cfg.LLM.PerAttemptTimeout != 60 {
-		t.Errorf("LLM.PerAttemptTimeout default = %d, want 60", cfg.LLM.PerAttemptTimeout)
-	}
 	if cfg.Embedding.PerAttemptTimeout != 60 {
 		t.Errorf("Embedding.PerAttemptTimeout default = %d, want 60", cfg.Embedding.PerAttemptTimeout)
 	}
@@ -2099,14 +1920,10 @@ func TestPerAttemptTimeoutDefaults(t *testing.T) {
 }
 
 func TestPerAttemptTimeoutFromEnv(t *testing.T) {
-	t.Setenv("PGEDGE_LLM_PER_ATTEMPT_TIMEOUT", "30")
 	t.Setenv("PGEDGE_EMBEDDING_PER_ATTEMPT_TIMEOUT", "15")
 	t.Setenv("PGEDGE_KB_EMBEDDING_PER_ATTEMPT_TIMEOUT", "20")
 	cfg := defaultConfig()
 	applyEnvironmentVariables(cfg)
-	if cfg.LLM.PerAttemptTimeout != 30 {
-		t.Errorf("LLM.PerAttemptTimeout = %d, want 30", cfg.LLM.PerAttemptTimeout)
-	}
 	if cfg.Embedding.PerAttemptTimeout != 15 {
 		t.Errorf("Embedding.PerAttemptTimeout = %d, want 15", cfg.Embedding.PerAttemptTimeout)
 	}

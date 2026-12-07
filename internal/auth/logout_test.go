@@ -11,9 +11,6 @@
 package auth
 
 import (
-	"net/http"
-	"net/http/httptest"
-	"slices"
 	"testing"
 )
 
@@ -44,24 +41,4 @@ func TestEndSession(t *testing.T) {
 			}
 		}
 	})
-}
-
-func TestLogoutPathIsPublic(t *testing.T) {
-	v := &Validator{Methods: Methods{PasswordLogin: true}}
-	if !slices.Contains(v.PublicPaths(), LogoutPath) {
-		t.Fatalf("PublicPaths() = %v, missing %q", v.PublicPaths(), LogoutPath)
-	}
-
-	reached := false
-	h := AuthMiddleware(v, true)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		reached = true
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	req := httptest.NewRequest(http.MethodPost, LogoutPath, nil)
-	req.Header.Set("Authorization", "Bearer expired-or-unknown")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if !reached {
-		t.Fatalf("logout was challenged by the middleware: %d", rec.Code)
-	}
 }

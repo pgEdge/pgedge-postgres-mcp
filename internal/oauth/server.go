@@ -70,11 +70,6 @@ type Options struct {
 	// auth.ExtractIPAddress is used directly.
 	ClientIP *auth.ClientIPResolver
 
-	// ExtraRedirects lists additional redirect URIs to accept beyond
-	// Config.AllowedRedirectURIs, such as http.allowed_origins plus
-	// "/oauth/callback", added by main.
-	ExtraRedirects []string
-
 	// DB, when set, is an auth.db opened with authdb.Open; the OAuth
 	// store then persists its state to it and starts from what it
 	// holds. May be nil, giving a purely in-memory store. The caller

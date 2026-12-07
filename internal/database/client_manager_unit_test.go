@@ -317,9 +317,8 @@ func TestClientManager_ListDatabaseNames_DeterministicOrder(t *testing.T) {
 }
 
 // TestClientManager_GetDatabaseConfigs_DeterministicOrder is the same
-// assertion for the config accessor, which is what the /api/databases
-// endpoint, the resource registry, and the LLM database-switching tools all
-// build their output from.
+// assertion for the config accessor, which is what the resource
+// registry and the database-switching tools build their output from.
 func TestClientManager_GetDatabaseConfigs_DeterministicOrder(t *testing.T) {
 	cm := NewClientManager([]config.NamedDatabaseConfig{
 		{Name: "pg17-node3", Host: "h3", Port: 5432, Database: "pgedge"},

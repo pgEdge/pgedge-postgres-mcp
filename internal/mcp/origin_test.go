@@ -61,7 +61,7 @@ func TestOriginPolicy_DefaultAllowsLoopbackOnly(t *testing.T) {
 	allowed := []string{
 		"",                       // no header at all: a non-browser client
 		"http://localhost",       // implicit port 80
-		"http://localhost:8080",  // the bundled web client's usual port
+		"http://localhost:8080",  // a browser-based MCP client's usual port
 		"https://localhost:8443", // the same over TLS
 		"http://127.0.0.1:3000",  // a development server
 		"http://[::1]:8080",      // IPv6 loopback
@@ -239,11 +239,11 @@ func TestOriginMiddleware_AllowsPermittedAndAbsentOrigins(t *testing.T) {
 }
 
 func TestOriginMiddleware_CoversEveryRouteNotJustMCP(t *testing.T) {
-	// The health endpoint and the LLM proxy routes are as reachable from
-	// a hostile page as the MCP endpoint is, so the middleware wraps the
+	// The health endpoint and any other route are as reachable from a
+	// hostile page as the MCP endpoint is, so the middleware wraps the
 	// whole mux. Non-MCP routes get this server's ordinary JSON error
 	// body rather than a JSON-RPC one, since they do not speak JSON-RPC.
-	for _, path := range []string{"/health", "/api/llm/models", "/"} {
+	for _, path := range []string{"/health", "/other", "/"} {
 		t.Run(path, func(t *testing.T) {
 			handler, reached := newOriginTestHandler(t, nil)
 

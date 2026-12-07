@@ -11,13 +11,10 @@
 // Package sqltext provides the textual scanning shared by the checks that
 // need to reason about a SQL statement without parsing it.
 //
-// Two callers rely on it, for different purposes. The read-only guardrails in
-// internal/tools use it to decide whether a statement may run at all, and the
-// write classifier in internal/chat uses it to decide whether the user should
-// be asked to confirm a statement before it runs. Both need the same thing:
-// the statement's code with its comments and literals taken out of the way, so
-// that a keyword inside a string cannot be mistaken for the real thing, and a
-// comment cannot be used to hide one.
+// The read-only guardrails in internal/tools use it to decide whether a
+// statement may run at all. They need the statement's code with its comments
+// and literals taken out of the way, so that a keyword inside a string cannot
+// be mistaken for the real thing, and a comment cannot be used to hide one.
 //
 // The scanner is deliberately conservative rather than complete. It does not
 // parse SQL, and it is not a substitute for the transaction access mode that

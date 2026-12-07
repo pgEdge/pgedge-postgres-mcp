@@ -49,7 +49,7 @@ func parseAuthorizeParams(v url.Values) AuthorizeParams {
 // that p.RedirectURI is permitted for it. A client with its own registered
 // redirect URIs must match one of those; a client with none registered
 // (there is none, currently, since registration requires at least one)
-// falls back to the server's configured allow-list plus ExtraRedirects.
+// falls back to the server's configured allow-list.
 // Failure here means the redirect URI itself cannot be trusted, so the
 // caller must not redirect the browser back to it.
 func (s *Server) validateAuthorize(p AuthorizeParams) (*Client, *Error) {
@@ -62,7 +62,7 @@ func (s *Server) validateAuthorize(p AuthorizeParams) (*Client, *Error) {
 
 	allowed := client.RedirectURIs
 	if len(allowed) == 0 {
-		allowed = append(append([]string(nil), s.opts.Config.AllowedRedirectURIs...), s.opts.ExtraRedirects...)
+		allowed = append([]string(nil), s.opts.Config.AllowedRedirectURIs...)
 	}
 	if !redirectURIAllowed(p.RedirectURI, allowed) {
 		return nil, invalid

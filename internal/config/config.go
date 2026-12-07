@@ -36,9 +36,6 @@ type Config struct {
 	// Embedding configuration
 	Embedding EmbeddingConfig `yaml:"embedding"`
 
-	// LLM configuration (for web client chat proxy)
-	LLM LLMConfig `yaml:"llm"`
-
 	// Knowledgebase configuration
 	Knowledgebase KnowledgebaseConfig `yaml:"knowledgebase"`
 
@@ -170,12 +167,13 @@ type HTTPConfig struct {
 
 	// AllowedOrigins lists the web origins the server accepts in the
 	// Origin header, as scheme://host[:port]. A browser sets that header;
-	// a request without one is unaffected, so command line clients need no
-	// configuration here. Leaving this empty accepts loopback origins on
-	// any port and refuses every other origin with 403, which is what
-	// prevents a hostile page from driving a local server through DNS
-	// rebinding. A deployment published under a real hostname must name
-	// that origin here, or its own web client will be refused.
+	// a request without one is unaffected, so command line MCP clients
+	// need no configuration here. This is DNS rebinding protection for
+	// the MCP endpoint, as the MCP specification requires: leaving it
+	// empty accepts loopback origins on any port and refuses every other
+	// origin with 403, which stops a hostile page from driving a local
+	// server. A browser-based MCP client served from a real hostname must
+	// have that origin named here, or its requests will be refused.
 	AllowedOrigins []string `yaml:"allowed_origins"`
 }
 
@@ -611,25 +609,6 @@ type EmbeddingConfig struct {
 	PerAttemptTimeout int    `yaml:"per_attempt_timeout"` // Per-attempt HTTP timeout in seconds (0 = unlimited; default: 60)
 }
 
-// LLMConfig holds LLM configuration for web client chat proxy
-type LLMConfig struct {
-	Enabled             bool   `yaml:"enabled"`                // Whether LLM proxy is enabled (default: false)
-	Provider            string `yaml:"provider"`               // "anthropic", "openai", "ollama", or "gemini"
-	Model               string `yaml:"model"`                  // Provider-specific model name
-	AnthropicAPIKey     string `yaml:"anthropic_api_key"`      // API key for Anthropic (direct - discouraged, use api_key_file or env var instead)
-	AnthropicAPIKeyFile string `yaml:"anthropic_api_key_file"` // Path to file containing Anthropic API key
-	AnthropicBaseURL    string `yaml:"anthropic_base_url"`     // Base URL for Anthropic API (default: https://api.anthropic.com)
-	OpenAIAPIKey        string `yaml:"openai_api_key"`         // API key for OpenAI (direct - discouraged, use api_key_file or env var instead)
-	OpenAIAPIKeyFile    string `yaml:"openai_api_key_file"`    // Path to file containing OpenAI API key
-	OpenAIBaseURL       string `yaml:"openai_base_url"`        // Base URL for OpenAI API (default: https://api.openai.com)
-	OllamaURL           string `yaml:"ollama_url"`             // URL for Ollama service (default: http://localhost:11434)
-	GeminiAPIKey        string `yaml:"gemini_api_key"`         // API key for Google Gemini (direct - discouraged, use api_key_file or env var instead)
-	GeminiAPIKeyFile    string `yaml:"gemini_api_key_file"`    // Path to file containing Gemini API key
-	GeminiBaseURL       string `yaml:"gemini_base_url"`        // Base URL for Gemini API (default: https://generativelanguage.googleapis.com)
-	MaxTokens           int    `yaml:"max_tokens"`             // Maximum tokens for LLM response (default: 4096)
-	PerAttemptTimeout   int    `yaml:"per_attempt_timeout"`    // Per-attempt HTTP timeout in seconds (0 = unlimited; default: 60)
-}
-
 // KnowledgebaseConfig holds knowledgebase configuration
 type KnowledgebaseConfig struct {
 	Enabled      bool   `yaml:"enabled"`       // Whether knowledgebase search is enabled (default: false)
@@ -821,16 +800,6 @@ func defaultConfig() *Config {
 			OllamaURL:         "http://localhost:11434", // Default Ollama URL
 			PerAttemptTimeout: 60,                       // Default per-attempt HTTP timeout (seconds)
 		},
-		LLM: LLMConfig{
-			Enabled:           false,                    // Disabled by default (opt-in)
-			Provider:          "anthropic",              // Default provider
-			Model:             "claude-sonnet-5-5",      // Default Anthropic model
-			AnthropicAPIKey:   "",                       // Must be provided if using Anthropic
-			OpenAIAPIKey:      "",                       // Must be provided if using OpenAI
-			OllamaURL:         "http://localhost:11434", // Default Ollama URL
-			MaxTokens:         4096,                     // Default max tokens
-			PerAttemptTimeout: 60,                       // Default per-attempt HTTP timeout (seconds)
-		},
 		Knowledgebase: KnowledgebaseConfig{
 			Enabled:           false,    // Disabled by default (opt-in)
 			DatabasePath:      "",       // Must be provided if enabled
@@ -864,17 +833,10 @@ func loadConfigFile(path string) (*Config, error) {
 	return &cfg, nil
 }
 
-// llmSectionSet reports whether a configuration source says anything at all
-// about the LLM. Comparing against the zero value rather than naming
-// individual fields means a field added later is covered without anyone
-// having to remember to extend this, which is how the section came to drop
-// sources that set only a base URL or a key file.
-func llmSectionSet(c *LLMConfig) bool {
-	return *c != LLMConfig{}
-}
-
 // embeddingSectionSet reports whether a configuration source says anything at
-// all about embeddings, on the same terms as llmSectionSet.
+// all about embeddings. Comparing against the zero value rather than naming
+// individual fields means a field added later is covered without anyone
+// having to remember to extend this.
 func embeddingSectionSet(c *EmbeddingConfig) bool {
 	return *c != EmbeddingConfig{}
 }
@@ -1005,9 +967,8 @@ func mergeConfig(dest, src *Config) {
 		dest.Databases = src.Databases
 	}
 
-	// Embedding - merged on the same terms as the LLM section below, and
-	// for the same reason: a source setting only a key file or a base URL
-	// was being thrown away.
+	// Embedding - merged when the section carries anything at all, as a
+	// source setting only a key file or a base URL was once thrown away.
 	if embeddingSectionSet(&src.Embedding) {
 		if src.Embedding.Enabled {
 			dest.Embedding.Enabled = src.Embedding.Enabled
@@ -1050,62 +1011,6 @@ func mergeConfig(dest, src *Config) {
 		}
 		if src.Embedding.PerAttemptTimeout != 0 {
 			dest.Embedding.PerAttemptTimeout = src.Embedding.PerAttemptTimeout
-		}
-	}
-
-	// LLM - merge when the section carries anything at all. Testing only
-	// the provider and the enabled flag dropped a source that set just one
-	// subordinate field, so a configuration naming only, say, a base URL or
-	// a key file was silently discarded.
-	if llmSectionSet(&src.LLM) {
-		// A bool cannot distinguish "absent" from "false", so only a true
-		// propagates, as with every other bool in this function. Merging
-		// it unconditionally would let a source that sets nothing but a
-		// base URL switch off an LLM another source had enabled.
-		if src.LLM.Enabled {
-			dest.LLM.Enabled = src.LLM.Enabled
-		}
-		if src.LLM.Provider != "" {
-			dest.LLM.Provider = src.LLM.Provider
-		}
-		if src.LLM.Model != "" {
-			dest.LLM.Model = src.LLM.Model
-		}
-		if src.LLM.AnthropicAPIKey != "" {
-			dest.LLM.AnthropicAPIKey = src.LLM.AnthropicAPIKey
-		}
-		if src.LLM.AnthropicAPIKeyFile != "" {
-			dest.LLM.AnthropicAPIKeyFile = src.LLM.AnthropicAPIKeyFile
-		}
-		if src.LLM.AnthropicBaseURL != "" {
-			dest.LLM.AnthropicBaseURL = src.LLM.AnthropicBaseURL
-		}
-		if src.LLM.OpenAIAPIKey != "" {
-			dest.LLM.OpenAIAPIKey = src.LLM.OpenAIAPIKey
-		}
-		if src.LLM.OpenAIAPIKeyFile != "" {
-			dest.LLM.OpenAIAPIKeyFile = src.LLM.OpenAIAPIKeyFile
-		}
-		if src.LLM.OpenAIBaseURL != "" {
-			dest.LLM.OpenAIBaseURL = src.LLM.OpenAIBaseURL
-		}
-		if src.LLM.OllamaURL != "" {
-			dest.LLM.OllamaURL = src.LLM.OllamaURL
-		}
-		if src.LLM.GeminiAPIKey != "" {
-			dest.LLM.GeminiAPIKey = src.LLM.GeminiAPIKey
-		}
-		if src.LLM.GeminiAPIKeyFile != "" {
-			dest.LLM.GeminiAPIKeyFile = src.LLM.GeminiAPIKeyFile
-		}
-		if src.LLM.GeminiBaseURL != "" {
-			dest.LLM.GeminiBaseURL = src.LLM.GeminiBaseURL
-		}
-		if src.LLM.MaxTokens != 0 {
-			dest.LLM.MaxTokens = src.LLM.MaxTokens
-		}
-		if src.LLM.PerAttemptTimeout != 0 {
-			dest.LLM.PerAttemptTimeout = src.LLM.PerAttemptTimeout
 		}
 	}
 
@@ -1475,42 +1380,6 @@ func applyEnvironmentVariables(cfg *Config) {
 	setStringFromEnv(&cfg.Embedding.GeminiBaseURL, "PGEDGE_GEMINI_EMBEDDING_BASE_URL")
 	setIntFromEnv(&cfg.Embedding.PerAttemptTimeout, "PGEDGE_EMBEDDING_PER_ATTEMPT_TIMEOUT")
 
-	// LLM
-	setBoolFromEnv(&cfg.LLM.Enabled, "PGEDGE_LLM_ENABLED")
-	setStringFromEnv(&cfg.LLM.Provider, "PGEDGE_LLM_PROVIDER")
-	setStringFromEnv(&cfg.LLM.Model, "PGEDGE_LLM_MODEL")
-	// API key loading priority: env vars > api_key_file > direct config value
-	// 1. Try environment variables first (PGEDGE_ prefixed, then standard)
-	setStringFromEnvWithFallback(&cfg.LLM.AnthropicAPIKey, "PGEDGE_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY")
-	setStringFromEnvWithFallback(&cfg.LLM.OpenAIAPIKey, "PGEDGE_OPENAI_API_KEY", "OPENAI_API_KEY")
-	setStringFromEnvWithFallback(&cfg.LLM.GeminiAPIKey, "PGEDGE_GEMINI_API_KEY", "GEMINI_API_KEY")
-	// 2. If env vars not set and api_key_file is specified, load from file
-	if cfg.LLM.AnthropicAPIKey == "" && cfg.LLM.AnthropicAPIKeyFile != "" {
-		if key, err := readAPIKeyFromFile(cfg.LLM.AnthropicAPIKeyFile); err == nil && key != "" {
-			cfg.LLM.AnthropicAPIKey = key
-		}
-		// Note: errors are silently ignored - file may not exist and that's ok
-	}
-	if cfg.LLM.OpenAIAPIKey == "" && cfg.LLM.OpenAIAPIKeyFile != "" {
-		if key, err := readAPIKeyFromFile(cfg.LLM.OpenAIAPIKeyFile); err == nil && key != "" {
-			cfg.LLM.OpenAIAPIKey = key
-		}
-		// Note: errors are silently ignored - file may not exist and that's ok
-	}
-	if cfg.LLM.GeminiAPIKey == "" && cfg.LLM.GeminiAPIKeyFile != "" {
-		if key, err := readAPIKeyFromFile(cfg.LLM.GeminiAPIKeyFile); err == nil && key != "" {
-			cfg.LLM.GeminiAPIKey = key
-		}
-		// Note: errors are silently ignored - file may not exist and that's ok
-	}
-	// 3. Direct config value (if set) is already in cfg.LLM.AnthropicAPIKey/OpenAIAPIKey/GeminiAPIKey from mergeConfig
-	setStringFromEnv(&cfg.LLM.OllamaURL, "PGEDGE_OLLAMA_URL")
-	// Base URL overrides for LLM providers (useful for proxies)
-	setStringFromEnv(&cfg.LLM.AnthropicBaseURL, "PGEDGE_ANTHROPIC_BASE_URL")
-	setStringFromEnv(&cfg.LLM.OpenAIBaseURL, "PGEDGE_OPENAI_BASE_URL")
-	setStringFromEnv(&cfg.LLM.GeminiBaseURL, "PGEDGE_GEMINI_BASE_URL")
-	setIntFromEnv(&cfg.LLM.MaxTokens, "PGEDGE_LLM_MAX_TOKENS")
-	setIntFromEnv(&cfg.LLM.PerAttemptTimeout, "PGEDGE_LLM_PER_ATTEMPT_TIMEOUT")
 	// Knowledgebase
 	setBoolFromEnv(&cfg.Knowledgebase.Enabled, "PGEDGE_KB_ENABLED")
 	setStringFromEnv(&cfg.Knowledgebase.DatabasePath, "PGEDGE_KB_DATABASE_PATH")

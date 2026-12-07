@@ -98,8 +98,6 @@ func TestLogWhenDisabled(t *testing.T) {
 	LogSessionStart("session-1", "tok", map[string]interface{}{})
 	LogSessionEnd("session-1", "tok", map[string]interface{}{})
 	LogError("session-1", "tok", "req1", "test-context", fmt.Errorf("test error"))
-	LogUserPrompt("session-1", "tok", "req1", "hello")
-	LogLLMResponse("session-1", "tok", "req1", "world", 200*time.Millisecond)
 }
 
 func TestLogToolCall(t *testing.T) {
@@ -414,40 +412,6 @@ func TestLogError(t *testing.T) {
 	}
 	if errField != "relation \"foo\" does not exist" {
 		t.Errorf("error = %q, want %q", errField, "relation \"foo\" does not exist")
-	}
-}
-
-func TestLogUserPromptAndLLMResponse(t *testing.T) {
-	ResetForTesting()
-
-	tracePath := filepath.Join(t.TempDir(), "trace.jsonl")
-	Initialize(tracePath, false)
-
-	LogUserPrompt("sess-llm", "tok", "req1", "What tables exist in the database?")
-	LogLLMResponse("sess-llm", "tok", "req1", "The database contains the following tables...", 1500*time.Millisecond)
-
-	Close()
-
-	entries := parseJSONLFile(t, tracePath)
-	if len(entries) != 2 {
-		t.Fatalf("expected 2 entries, got %d", len(entries))
-	}
-
-	if entries[0]["type"] != "user_prompt" {
-		t.Errorf("first entry type = %v, want \"user_prompt\"", entries[0]["type"])
-	}
-
-	if entries[1]["type"] != "llm_response" {
-		t.Errorf("second entry type = %v, want \"llm_response\"", entries[1]["type"])
-	}
-
-	// Verify duration is present in the LLM response entry.
-	durationMs, ok := entries[1]["duration_ms"].(float64)
-	if !ok {
-		t.Fatalf("duration_ms is not a number in llm_response: %T", entries[1]["duration_ms"])
-	}
-	if int(durationMs) != 1500 {
-		t.Errorf("duration_ms = %v, want 1500", durationMs)
 	}
 }
 
@@ -831,8 +795,9 @@ func TestSanitizationInLogToolCall(t *testing.T) {
 // assertNoParametersOrResult fails the test if any entry carries a
 // "parameters", "result", or "metadata" field, as metadata-only mode
 // requires. Metadata is included alongside Parameters/Result because
-// it's just as caller-controlled as they are (LogSessionStart/End
-// and LogConfigReload accept an arbitrary map), so it needs the same blanket omission to keep the guarantee.
+// it's just as caller-controlled as they are (LogSessionStart/End and
+// LogConfigReload accept an arbitrary map), so it needs the same blanket
+// omission to keep the guarantee.
 func assertNoParametersOrResult(t *testing.T, entries []map[string]interface{}) {
 	t.Helper()
 	for _, entry := range entries {

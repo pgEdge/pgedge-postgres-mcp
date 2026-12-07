@@ -113,7 +113,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		fail(newError("invalid_redirect_uri", "too many redirect_uris", http.StatusBadRequest))
 		return
 	}
-	allowed := append(append([]string(nil), s.opts.Config.AllowedRedirectURIs...), s.opts.ExtraRedirects...)
+	allowed := s.opts.Config.AllowedRedirectURIs
 	for _, uri := range req.RedirectURIs {
 		if !redirectURIAllowed(uri, allowed) {
 			fail(newError("invalid_redirect_uri", "redirect_uri not permitted: "+uri, http.StatusBadRequest))

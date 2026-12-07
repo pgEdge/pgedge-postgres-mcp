@@ -10,7 +10,7 @@
 
 // Package tracing provides JSONL trace logging for all MCP interactions.
 // It records tool calls, resource reads, HTTP requests, session lifecycle
-// events, and LLM interactions to a structured trace file for debugging
+// events, and errors to a structured trace file for debugging
 // and auditing.
 package tracing
 
@@ -85,8 +85,6 @@ type TraceEntry struct {
 
 // Entry type constants define the categories of trace events.
 const (
-	EntryTypeUserPrompt     = "user_prompt"
-	EntryTypeLLMResponse    = "llm_response"
 	EntryTypeToolCall       = "tool_call"
 	EntryTypeToolResult     = "tool_result"
 	EntryTypeResourceRead   = "resource_read"
@@ -217,13 +215,13 @@ func SetMetadataOnly(metadataOnly bool) {
 // error-message detail.
 //
 // Metadata is cleared rather than allow-listed: it's a caller-supplied
-// map (LogSessionStart/End, LogConfigReload, and any
-// future Log* helper all accept one), so it's exactly as capable
-// of carrying real data as Parameters or Result, and an allowlist
-// would only protect the keys known about today. A denylist by field
-// name is what let issue #262 happen in the first place
-// (sanitizeParams/sanitizeResult); blanket omission is what makes this
-// mode's guarantee hold for entry shapes that don't exist yet.
+// map (LogSessionStart/End, LogConfigReload, and any future Log* helper
+// all accept one), so it's exactly as capable of carrying real data as
+// Parameters or Result, and an allowlist would only protect the keys
+// known about today. A denylist by field name is what let issue #262
+// happen in the first place (sanitizeParams/sanitizeResult); blanket
+// omission is what makes this mode's guarantee hold for entry shapes
+// that don't exist yet.
 func Log(entry TraceEntry) {
 	if !IsEnabled() {
 		return
@@ -270,35 +268,6 @@ func ResetForTesting() {
 // ---------------------------------------------------------------------------
 // Specialized logging functions
 // ---------------------------------------------------------------------------
-
-// LogUserPrompt records an incoming user prompt.
-func LogUserPrompt(sessionID, tokenHash, requestID string, prompt interface{}) {
-	if !IsEnabled() {
-		return
-	}
-	Log(TraceEntry{
-		SessionID:  sessionID,
-		Type:       EntryTypeUserPrompt,
-		TokenHash:  tokenHash,
-		RequestID:  requestID,
-		Parameters: prompt,
-	})
-}
-
-// LogLLMResponse records a response from the language model.
-func LogLLMResponse(sessionID, tokenHash, requestID string, response interface{}, duration time.Duration) {
-	if !IsEnabled() {
-		return
-	}
-	Log(TraceEntry{
-		SessionID: sessionID,
-		Type:      EntryTypeLLMResponse,
-		TokenHash: tokenHash,
-		RequestID: requestID,
-		Result:    response,
-		Duration:  durationMs(duration),
-	})
-}
 
 // LogToolCall records an MCP tool invocation.
 // Sensitive parameters (passwords, tokens) are automatically redacted.

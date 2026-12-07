@@ -13,11 +13,9 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -25,25 +23,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/pgEdge/pgedge-go-llm-lib/llm"
-	_ "github.com/pgEdge/pgedge-go-llm-lib/llm/all"
-	"github.com/pgEdge/pgedge-go-llm-lib/llm/proxy"
-
-	"pgedge-postgres-mcp/internal/api"
 	"pgedge-postgres-mcp/internal/auth"
 	"pgedge-postgres-mcp/internal/authdb"
-	"pgedge-postgres-mcp/internal/compactor"
 	"pgedge-postgres-mcp/internal/config"
-	"pgedge-postgres-mcp/internal/conversations"
 	"pgedge-postgres-mcp/internal/database"
 	"pgedge-postgres-mcp/internal/definitions"
-	"pgedge-postgres-mcp/internal/httperror"
-	"pgedge-postgres-mcp/internal/llmtracing"
 	"pgedge-postgres-mcp/internal/mcp"
 	"pgedge-postgres-mcp/internal/oauth"
-	"pgedge-postgres-mcp/internal/openapi"
 	"pgedge-postgres-mcp/internal/prompts"
-	"pgedge-postgres-mcp/internal/redact"
 	"pgedge-postgres-mcp/internal/resources"
 	"pgedge-postgres-mcp/internal/tools"
 	"pgedge-postgres-mcp/internal/tracing"
@@ -93,7 +80,6 @@ func main() {
 	traceFile := flag.String("trace-file", "", "Path to trace output file (JSONL format)")
 	traceMetadataOnly := flag.Bool("trace-metadata-only", false, "Omit parameters/results from trace entries, keeping only call metadata")
 	tokenFilePath := flag.String("token-file", "", "Path to API token file")
-	showOpenAPI := flag.Bool("openapi", false, "Output OpenAPI specification as JSON and exit")
 
 	// Database connection flags
 	dbHost := flag.String("db-host", "", "Database host")
@@ -134,18 +120,6 @@ func main() {
 	if flag.NArg() > 0 {
 		fmt.Fprintf(os.Stderr, "Error: unexpected arguments: %s\nRun with -help for usage information.\n", strings.Join(flag.Args(), " "))
 		os.Exit(1)
-	}
-
-	// Handle -openapi flag: output specification and exit
-	if *showOpenAPI {
-		spec := openapi.BuildSpec()
-		encoder := json.NewEncoder(os.Stdout)
-		encoder.SetIndent("", "  ")
-		if err := encoder.Encode(spec); err != nil {
-			fmt.Fprintf(os.Stderr, "ERROR: Failed to encode OpenAPI spec: %v\n", err)
-			os.Exit(1)
-		}
-		os.Exit(0)
 	}
 
 	// Handle token management commands
@@ -436,24 +410,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Register the configured provider credentials for redaction before
-	// anything can fail and quote one back. An LLM provider that rejects a key
-	// commonly names it in the error body it returns, and that body is relayed
-	// into HTTP responses and trace entries; registering the values here lets
-	// them be matched exactly, in addition to the key formats recognised by
-	// pattern.
-	redact.Register(
-		cfg.LLM.AnthropicAPIKey,
-		cfg.LLM.OpenAIAPIKey,
-		cfg.LLM.GeminiAPIKey,
-		cfg.Embedding.VoyageAPIKey,
-		cfg.Embedding.OpenAIAPIKey,
-		cfg.Embedding.GeminiAPIKey,
-		cfg.Knowledgebase.EmbeddingVoyageAPIKey,
-		cfg.Knowledgebase.EmbeddingOpenAIAPIKey,
-		cfg.Knowledgebase.EmbeddingGeminiAPIKey,
-	)
-
 	// Set default token file path if not specified and HTTP is enabled
 	if cfg.HTTP.Enabled && cfg.HTTP.Auth.TokenFile == "" {
 		cfg.HTTP.Auth.TokenFile = auth.GetDefaultTokenPath(execPath)
@@ -494,9 +450,8 @@ func main() {
 	var userStore *auth.UserStore
 	userFilePathForTools := ""
 
-	// The data directory holds the conversation store and, when HTTP
-	// authentication is on, the auth database. Default to a directory next
-	// to the executable.
+	// The data directory holds the auth database when HTTP authentication
+	// is on. Default to a directory next to the executable.
 	dataDir := cfg.DataDir
 	if dataDir == "" {
 		dataDir = filepath.Join(filepath.Dir(execPath), "data")
@@ -884,20 +839,6 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Mode: STDIO\n")
 	}
 
-	// Initialize conversation store for HTTP mode with auth
-	var convStore *conversations.Store
-	if cfg.HTTP.Enabled && cfg.HTTP.Auth.Enabled && userStore != nil {
-		var err error
-		convStore, err = conversations.NewStore(dataDir)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "WARNING: Failed to initialize conversation store: %v\n", err)
-			fmt.Fprintf(os.Stderr, "         Conversation history will not be available\n")
-		} else {
-			fmt.Fprintf(os.Stderr, "Conversation store: %s/conversations.db\n", dataDir)
-			defer convStore.Close()
-		}
-	}
-
 	if cfg.HTTP.Enabled {
 		// HTTP/HTTPS mode
 		// Decide how the client address is determined before serving anything,
@@ -920,10 +861,10 @@ func main() {
 
 		// Fail at startup rather than at the first request if an origin
 		// is malformed, and report the effective policy either way, so an
-		// operator can see whether the bundled web client will be
-		// accepted from wherever it is actually served. The list is the
-		// one the server will really enforce, issuer origin included, so
-		// that the log and the running policy cannot disagree.
+		// operator can see which browser origins will be accepted. The
+		// list is the one the server will really enforce, issuer origin
+		// included, so that the log and the running policy cannot
+		// disagree.
 		effectiveOrigins := effectiveAllowedOrigins(cfg)
 		originPolicy, originErr := mcp.NewOriginPolicy(effectiveOrigins)
 		if originErr != nil {
@@ -936,19 +877,6 @@ func main() {
 		// resolver dependency exists. It is only built when OAuth is
 		// actually switched on in configuration.
 		if cfg.HTTP.Auth.OAuthActive() {
-			// The bundled web client is served from the issuer itself as
-			// well as from any configured origin, so its callback is
-			// accepted alongside theirs.
-			extraRedirects := make([]string, 0, len(cfg.HTTP.AllowedOrigins)+1)
-			seenRedirect := map[string]bool{}
-			for _, o := range append([]string{cfg.HTTP.Auth.OAuth.Issuer}, cfg.HTTP.AllowedOrigins...) {
-				cb := strings.TrimRight(o, "/") + "/oauth/callback"
-				if seenRedirect[cb] {
-					continue
-				}
-				seenRedirect[cb] = true
-				extraRedirects = append(extraRedirects, cb)
-			}
 			var oauthErr error
 			oauthServer, oauthErr = oauth.New(oauth.Options{
 				Config: cfg.HTTP.Auth.OAuth,
@@ -960,7 +888,6 @@ func main() {
 				RateLimiter:          rateLimiter,
 				AnonymousRateLimiter: anonymousRateLimiter,
 				ClientIP:             clientIPResolver,
-				ExtraRedirects:       extraRedirects,
 				// A token is only as good as the account behind it: a
 				// user that has been disabled, deleted or locked out
 				// must not be able to use an access token or refresh
@@ -1074,199 +1001,6 @@ func main() {
 			Debug:          *debug,
 		}
 
-		// Setup additional HTTP handlers
-		httpConfig.SetupHandlers = func(mux *http.ServeMux) error {
-			// Helper to wrap handlers with authentication when enabled,
-			// accepting whichever credential kinds validator.Methods allows
-			// (API tokens, session tokens, and OAuth access tokens).
-			authWrapper := func(handler http.HandlerFunc) http.HandlerFunc {
-				if !cfg.HTTP.Auth.Enabled {
-					return handler
-				}
-				return func(w http.ResponseWriter, r *http.Request) {
-					token, ok := auth.ParseBearer(r.Header.Get("Authorization"))
-					if !ok {
-						if validator.OAuthEnabled() {
-							w.Header().Set("WWW-Authenticate", validator.ChallengeHeader())
-						}
-						httperror.Write(w, http.StatusUnauthorized, "Missing or malformed Authorization header")
-						return
-					}
-					id, err := validator.Validate(token)
-					if err != nil {
-						if validator.OAuthEnabled() {
-							w.Header().Set("WWW-Authenticate", validator.ChallengeHeader())
-						}
-						httperror.Write(w, http.StatusUnauthorized, "Invalid or expired token")
-						return
-					}
-					handler(w, r.WithContext(validator.ContextWithIdentity(r.Context(), id)))
-				}
-			}
-
-			// Chat history compaction endpoint - requires auth when enabled
-			mux.HandleFunc("/api/chat/compact",
-				authWrapper(compactor.HandleCompact))
-
-			// Logout endpoint - ends the presented password-login session
-			mux.HandleFunc(auth.LogoutPath, logoutHandler(userStore))
-
-			// User info endpoint - returns auth status (no error if not logged in)
-			mux.HandleFunc("/api/user/info", func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-
-				// The endpoint is public, so that the web client can
-				// ask whether it is signed in, but it does validate a
-				// token when one is presented: throttle it per IP like
-				// every other credential check, or it becomes a free
-				// oracle for guessing tokens.
-				ip := ""
-				if rateLimiter != nil {
-					ip = clientIPResolver.Resolve(r)
-					if !rateLimiter.IsAllowed(ip) {
-						w.Header().Set("Retry-After", "60")
-						w.WriteHeader(http.StatusTooManyRequests)
-						//nolint:errcheck // Encoding a simple map should never fail
-						json.NewEncoder(w).Encode(map[string]any{
-							"authenticated": false,
-							"error":         "too many requests",
-						})
-						return
-					}
-				}
-
-				token, ok := auth.ParseBearer(r.Header.Get("Authorization"))
-				if !ok {
-					// An absent header simply means "not signed in";
-					// one that is present but malformed is a caller
-					// error worth naming, which is what the documented
-					// error field is for.
-					body := map[string]any{"authenticated": false}
-					if r.Header.Get("Authorization") != "" {
-						body["error"] = "Invalid Authorization header format"
-					}
-					//nolint:errcheck // Encoding a simple map should never fail
-					json.NewEncoder(w).Encode(body)
-					return
-				}
-
-				id, err := validator.Validate(token)
-				if err != nil {
-					if rateLimiter != nil {
-						rateLimiter.RecordFailedAttempt(ip)
-					}
-					//nolint:errcheck // Encoding a simple map should never fail
-					json.NewEncoder(w).Encode(map[string]any{
-						"authenticated": false,
-						"error":         "Invalid or expired token",
-					})
-					return
-				}
-
-				// Return user info as JSON
-				//nolint:errcheck // Encoding a simple map should never fail
-				json.NewEncoder(w).Encode(map[string]any{
-					"authenticated": true,
-					"username":      id.Username,
-					"auth_method":   id.Kind,
-				})
-			})
-
-			// Add LLM proxy handlers if enabled
-			if cfg.LLM.Enabled {
-				providers := map[string]llm.Options{}
-				if cfg.LLM.AnthropicAPIKey != "" {
-					providers["anthropic"] = llm.Options{
-						APIKey:            cfg.LLM.AnthropicAPIKey,
-						Model:             cfg.LLM.Model,
-						BaseURL:           cfg.LLM.AnthropicBaseURL,
-						MaxTokens:         llm.Int(cfg.LLM.MaxTokens),
-						PerAttemptTimeout: time.Duration(cfg.LLM.PerAttemptTimeout) * time.Second,
-					}
-				}
-				if cfg.LLM.OpenAIAPIKey != "" {
-					providers["openai"] = llm.Options{
-						APIKey:            cfg.LLM.OpenAIAPIKey,
-						Model:             cfg.LLM.Model,
-						BaseURL:           cfg.LLM.OpenAIBaseURL,
-						MaxTokens:         llm.Int(cfg.LLM.MaxTokens),
-						PerAttemptTimeout: time.Duration(cfg.LLM.PerAttemptTimeout) * time.Second,
-					}
-				}
-				if cfg.LLM.OllamaURL != "" {
-					providers["ollama"] = llm.Options{
-						Model:             cfg.LLM.Model,
-						BaseURL:           cfg.LLM.OllamaURL,
-						MaxTokens:         llm.Int(cfg.LLM.MaxTokens),
-						PerAttemptTimeout: time.Duration(cfg.LLM.PerAttemptTimeout) * time.Second,
-					}
-				}
-				if cfg.LLM.GeminiAPIKey != "" {
-					providers["gemini"] = llm.Options{
-						APIKey:            cfg.LLM.GeminiAPIKey,
-						Model:             cfg.LLM.Model,
-						BaseURL:           cfg.LLM.GeminiBaseURL,
-						MaxTokens:         llm.Int(cfg.LLM.MaxTokens),
-						PerAttemptTimeout: time.Duration(cfg.LLM.PerAttemptTimeout) * time.Second,
-					}
-				}
-
-				if len(providers) == 0 {
-					return fmt.Errorf("LLM is enabled but no provider is configured; " +
-						"set at least one of anthropic_api_key, openai_api_key, gemini_api_key, or ollama_url")
-				}
-
-				p := proxy.New(proxy.Config{
-					DefaultProvider: cfg.LLM.Provider,
-					Providers:       providers,
-					OnRequest:       llmtracing.OnRequest,
-					OnResponse:      llmtracing.OnResponse,
-					OnError:         llmtracing.OnError,
-				})
-				// Filter the proxy's responses on their way out. The proxy
-				// builds its error bodies from the provider's own message, and
-				// providers quote the key they rejected when authentication
-				// fails, so there is no call site here at which the text could
-				// be cleaned before it is written.
-				mux.Handle("/api/llm/",
-					authWrapper(redact.Handler(
-						http.StripPrefix("/api/llm", p.Handler())).ServeHTTP))
-			}
-
-			// Database listing and selection endpoints
-			accessChecker := auth.NewDatabaseAccessChecker(tokenStore, authEnabled, false)
-			dbHandler := api.NewDatabaseHandler(clientManager, accessChecker, false, authEnabled)
-			mux.HandleFunc("/api/databases", authWrapper(dbHandler.HandleListDatabases))
-			mux.HandleFunc("/api/databases/select", authWrapper(dbHandler.HandleSelectDatabase))
-
-			// OpenAPI specification endpoint (no auth required;
-			// bypassed in auth middleware via auth.OpenAPIPath)
-			specJSON, err := json.MarshalIndent(openapi.BuildSpec(), "", "  ")
-			if err != nil {
-				return fmt.Errorf("failed to build OpenAPI spec: %w", err)
-			}
-			mux.HandleFunc("/api/openapi.json", func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodGet {
-					w.Header().Set("Allow", http.MethodGet)
-					httperror.Write(w, http.StatusMethodNotAllowed, "Method not allowed")
-					return
-				}
-				w.Header().Set("Content-Type", "application/json")
-				w.Header().Set("Cache-Control", "public, max-age=3600")
-				//nolint:errcheck // Write error only occurs if client disconnects
-				w.Write(specJSON)
-			})
-
-			// Conversation history endpoints (only if store is available)
-			if convStore != nil && userStore != nil {
-				convHandler := conversations.NewHandler(convStore, validator)
-				convHandler.RegisterRoutes(mux, authWrapper)
-				fmt.Fprintf(os.Stderr, "Conversation history: ENABLED\n")
-			}
-
-			return nil
-		}
-
 		if cfg.HTTP.TLS.Enabled {
 			fmt.Fprintf(os.Stderr, "Starting MCP server in HTTPS mode on %s\n", cfg.HTTP.Address)
 			fmt.Fprintf(os.Stderr, "Certificate: %s\n", cfg.HTTP.TLS.CertFile)
@@ -1282,12 +1016,6 @@ func main() {
 			fmt.Fprintf(os.Stderr, "Authentication: ENABLED\n")
 		} else {
 			fmt.Fprintf(os.Stderr, "Authentication: DISABLED (warning: server is not secured)\n")
-		}
-
-		if cfg.LLM.Enabled {
-			fmt.Fprintf(os.Stderr, "LLM Proxy: ENABLED (provider: %s, model: %s)\n", cfg.LLM.Provider, cfg.LLM.Model)
-		} else {
-			fmt.Fprintf(os.Stderr, "LLM Proxy: DISABLED\n")
 		}
 
 		if cfg.Knowledgebase.Enabled {

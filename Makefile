@@ -92,7 +92,7 @@ test: test-server test-client test-web
 # covered by test-client, so they are deliberately absent rather than missing.
 test-server:
 	@echo "Running server tests..."
-	$(GO) test -v ./internal/api/... ./internal/auth/... ./internal/authdb/... ./internal/compactor/... ./internal/config/... ./internal/conversations/... ./internal/crypto/... ./internal/database/... ./internal/definitions/... ./internal/httperror/... ./internal/llmtracing/... ./internal/logging/... ./internal/mcp/... ./internal/oauth/... ./internal/openapi/... ./internal/prompts/... ./internal/redact/... ./internal/resources/... ./internal/search/... ./internal/sourceheader/... ./internal/sqltext/... ./internal/tools/... ./internal/tracing/... ./internal/tsv/... ./$(SERVER_CMD_DIR)/...
+	$(GO) test -v ./internal/auth/... ./internal/authdb/... ./internal/config/... ./internal/database/... ./internal/definitions/... ./internal/httperror/... ./internal/logging/... ./internal/mcp/... ./internal/oauth/... ./internal/prompts/... ./internal/resources/... ./internal/search/... ./internal/sourceheader/... ./internal/sqltext/... ./internal/tools/... ./internal/tracing/... ./internal/tsv/... ./$(SERVER_CMD_DIR)/...
 
 # Run client tests
 test-client:
@@ -183,9 +183,9 @@ lint:
 lint-server:
 	@echo "Running linter on server code..."
 	@if command -v golangci-lint >/dev/null 2>&1; then \
-		golangci-lint run ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/crypto/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./internal/tracing/... ./$(SERVER_CMD_DIR)/...; \
+		golangci-lint run ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./internal/tracing/... ./$(SERVER_CMD_DIR)/...; \
 	elif [ -f "$$(go env GOPATH)/bin/golangci-lint" ]; then \
-		$$(go env GOPATH)/bin/golangci-lint run ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/crypto/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./internal/tracing/... ./$(SERVER_CMD_DIR)/...; \
+		$$(go env GOPATH)/bin/golangci-lint run ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./internal/tracing/... ./$(SERVER_CMD_DIR)/...; \
 	else \
 		echo "golangci-lint not found. Install it with:"; \
 		echo "  go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest"; \

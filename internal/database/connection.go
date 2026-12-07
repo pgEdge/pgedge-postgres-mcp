@@ -354,8 +354,7 @@ func (c *Client) DisplayName() string {
 
 // ConfiguredHost returns the operator-configured host for this client's
 // database (the first entry of Hosts when multi-host failover is
-// configured, matching the same backward-compatibility rule used by
-// GET /api/databases), defaulting to "localhost" when a single-host config
+// configured), defaulting to "localhost" when a single-host config
 // omits it (matching NamedDatabaseConfig.Host's documented default), or
 // "unix socket" if no config is set.
 //
