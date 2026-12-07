@@ -9,8 +9,8 @@ http:
     address: ":8080"
 
     allowed_origins:
-        # The origin the web client is served from, so the server can
-        # derive the OAuth redirect URI <origin>/oauth/callback for it.
+        # An origin that serves a browser-based MCP client, so the server
+        # can derive the OAuth redirect URI <origin>/oauth/callback for it.
         - https://web.mcp.example.com
 
     auth:
@@ -20,10 +20,9 @@ http:
 
         # Enable or disable each authentication method independently.
         # Every method defaults to true, so this block can be omitted
-        # entirely to keep all three enabled.
+        # entirely to keep both enabled.
         methods:
             api_tokens: true
-            password_login: true
             oauth: true
 
         oauth:

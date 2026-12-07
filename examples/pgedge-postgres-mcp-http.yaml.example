@@ -1,12 +1,12 @@
 # pgEdge PostgreSQL MCP Server Configuration - HTTP Mode
 #
-# This configuration runs the MCP server in HTTP mode for the web client.
+# This configuration runs the MCP server in HTTP mode.
 # Copy this file to bin/pgedge-postgres-mcp-http.yaml and edit as needed.
 #
 # Usage:
 #   cp examples/pgedge-postgres-mcp-http.yaml.example bin/pgedge-postgres-mcp-http.yaml
 #   # Edit bin/pgedge-postgres-mcp-http.yaml with your settings
-#   ./start_web_client.sh
+#   ./bin/pgedge-postgres-mcp -config bin/pgedge-postgres-mcp-http.yaml
 
 # HTTP mode configuration
 http:
@@ -27,10 +27,9 @@ http:
 
         # Enable or disable each authentication method independently.
         # Every method defaults to true, so this block can be omitted
-        # entirely and all three methods stay enabled.
+        # entirely and both methods stay enabled.
         methods:
             api_tokens: true
-            password_login: true
             oauth: true
 
         # OAuth 2.0 authorisation server settings. OAuth becomes
@@ -92,9 +91,9 @@ http:
     # stops a hostile page from driving this server through DNS
     # rebinding. Leaving the list empty accepts loopback origins only
     # (localhost, 127.0.0.1 and ::1, on any port), which covers local use
-    # including the bundled web client. Publishing the web client under a
-    # real hostname means naming that origin here, since listing any
-    # origin replaces the loopback default rather than adding to it.
+    # for browser-based tools running locally. Serving a browser-based tool
+    # from a real hostname means naming that origin here, since listing
+    # any origin replaces the loopback default rather than adding to it.
     # Requests with no Origin header, such as those from command line
     # clients, are unaffected.
     allowed_origins: []
@@ -205,31 +204,6 @@ embedding:
     # voyage_base_url: ""  # Default: https://api.voyageai.com/v1/embeddings
     # openai_base_url: ""  # Default: https://api.openai.com/v1
     # gemini_base_url: ""  # Default: https://generativelanguage.googleapis.com
-
-# LLM configuration for web client chat
-# REQUIRED for the web client to function
-llm:
-    enabled: true
-    provider: "anthropic"  # Options: "anthropic", "openai", "gemini", "ollama"
-    model: "claude-sonnet-5-5"
-
-    # API key files (recommended for production)
-    anthropic_api_key_file: "~/.anthropic-api-key"
-    openai_api_key_file: "~/.openai-api-key"
-    # gemini_api_key_file: "~/.gemini-api-key"
-
-    # Or use environment variables: ANTHROPIC_API_KEY, OPENAI_API_KEY,
-    # GEMINI_API_KEY
-
-    # Ollama configuration (for local LLM)
-    ollama_url: "http://127.0.0.1:11434"
-
-    # Optional: Custom base URLs for API proxies
-    # anthropic_base_url: ""  # Default: https://api.anthropic.com
-    # openai_base_url: ""  # Default: https://api.openai.com
-    # gemini_base_url: ""  # Default: https://generativelanguage.googleapis.com
-
-    max_tokens: 4096
 
 # Knowledgebase configuration (optional)
 # Enable to allow searching pre-built documentation databases
