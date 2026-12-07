@@ -108,7 +108,7 @@ For more information, see: [Authentication](../guide/authentication.md)
 
 ## Example: Building a Simple Client
 
-In the following example, a Python script initializes a session and
+In the following example, a Python script initialises a session and
 calls the `query_database` tool with an API token:
 
 ```python

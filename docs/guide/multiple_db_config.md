@@ -184,7 +184,7 @@ When `allow_llm_switching: false` is set:
 - API token bindings and `available_to_users` restrictions still apply
 
 This allows administrators to grant LLM access to development and staging
-databases while keeping production databases out of the LLM's reach. A
+databases whilst keeping production databases out of the LLM's reach. A
 user or token reaches such a database only as the default selection,
 for example through a token bound to it.
 

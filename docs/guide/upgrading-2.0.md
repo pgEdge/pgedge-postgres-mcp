@@ -18,13 +18,14 @@ removes only the components that served the bundled clients.
 
 The 2.0.0 server continues to provide:
 
-- MCP over `stdio` and over HTTP at `/mcp/v1`.
-- the `/health` endpoint.
-- OAuth sign-in, including the `/.well-known/*` and `/oauth/*` endpoints.
-- bearer token authentication with API tokens from `tokens.json`.
-- the user store in `users.json` and the user management flags.
-- every tool, resource, and prompt, including `read_resource`.
-- knowledgebase search and the Voyage AI, OpenAI, Gemini, and Ollama
+- The server speaks MCP over `stdio` and over HTTP at `/mcp/v1`.
+- The `/health` endpoint reports the server's status.
+- OAuth sign-in works through the `/.well-known/*` and `/oauth/*`
+  endpoints.
+- Bearer token authentication accepts the API tokens in `tokens.json`.
+- The user store in `users.json` and the user management flags remain.
+- Every tool, resource, and prompt remains, including `read_resource`.
+- Knowledgebase search supports the Voyage AI, OpenAI, Gemini, and Ollama
   embedding providers.
 
 ## Removed Components
@@ -114,8 +115,9 @@ Make the following changes to the configuration file:
 - Remove `password_login` from `http.auth.methods`.
 - Keep the `embedding:` section if you use semantic search; the embedding
   providers have not changed.
-- Delete `conversations.db` from the data directory (`data_dir`); the
-  server no longer creates or reads the file.
+- Delete `conversations.db`, and any `conversations.db-wal` and
+  `conversations.db-shm` files, from the data directory (`data_dir`);
+  the server no longer creates or reads them.
 
 The server no longer reads the following environment variables:
 
@@ -140,9 +142,11 @@ then starts normally.
 
 The server checks for:
 
-- an `llm:` section in the configuration file.
-- `http.auth.methods.password_login` in the configuration file.
-- each removed environment variable listed above that is set.
+- The server checks for an `llm:` section in the configuration file.
+- The server checks for `http.auth.methods.password_login` in the
+  configuration file.
+- The server checks for each removed environment variable listed above
+  that is set.
 
 In the following example, the server reports an `llm:` section and a
 removed environment variable:
@@ -164,10 +168,11 @@ needs `http.auth.methods.oauth` and an `http.auth.oauth.issuer`. A 1.x
 configuration that relied on password login alone reaches this state.
 
 In the following example, the server stops with an error because the
-configuration still sets `password_login`:
+configuration still sets `password_login` or
+`PGEDGE_AUTH_METHOD_PASSWORD_LOGIN`:
 
 ```text
-ERROR: http.auth.methods: at least one authentication method must be enabled (oauth also needs http.auth.oauth.issuer); the password_login method was removed in 2.0.0, so enable api_tokens or configure oauth, see https://docs.pgedge.com/pgedge-postgres-mcp-server/v2-0-0/guide/upgrading-2.0/
+ERROR: invalid configuration: http.auth.methods: at least one authentication method must be enabled (oauth also needs http.auth.oauth.issuer); the password_login method was removed in 2.0.0, so enable api_tokens or configure oauth, see https://docs.pgedge.com/pgedge-postgres-mcp-server/v2-0-0/guide/upgrading-2.0/
 ```
 
 To fix the error, enable API tokens or configure OAuth; see

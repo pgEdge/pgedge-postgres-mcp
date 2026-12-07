@@ -12,6 +12,8 @@ services:
             - PGEDGE_HTTP_ENABLED=true
             # Authentication (set to false only for trusted local development)
             - PGEDGE_AUTH_ENABLED=${PGEDGE_AUTH_ENABLED:-true}
+            # OAuth issuer URL; set it to enable OAuth sign-in for users
+            - PGEDGE_AUTH_OAUTH_ISSUER=${PGEDGE_AUTH_OAUTH_ISSUER:-}
             # Database connection (single database)
             - PGEDGE_DB_HOST=${PGEDGE_DB_HOST:-}
             - PGEDGE_DB_PORT=${PGEDGE_DB_PORT:-5432}

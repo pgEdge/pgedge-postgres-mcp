@@ -4,8 +4,8 @@
 
 ## Project Structure
 
-The pgEdge Postgres MCP Server is a single Go project. It ships no client;
-MCP clients such as Claude Code connect to it (removed in 2.0, see
+The pgEdge Postgres MCP Server is a single Go project. MCP clients such as
+Claude Code connect to it; the bundled clients were removed in 2.0 (see
 `docs/guide/upgrading-2.0.md`):
 
 - `/cmd` - The server entry point (`cmd/pgedge-pg-mcp-svr`).
@@ -16,7 +16,8 @@ MCP clients such as Claude Code connect to it (removed in 2.0, see
 
 - `/docs` - Documentation in markdown format with lowercase filenames.
 
-- `/examples` - Example configuration files and demos.
+- `/examples` - Example configuration files, the Helm chart and the
+  Claude Code walkthrough.
 
 ## Key Files
 
