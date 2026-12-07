@@ -98,7 +98,6 @@ const (
 	EntryTypeError          = "error"
 	EntryTypePromptCall     = "prompt_call"
 	EntryTypePromptResult   = "prompt_result"
-	EntryTypeDatabaseSwitch = "database_switch"
 	EntryTypeConfigReload   = "config_reload"
 )
 
@@ -218,8 +217,8 @@ func SetMetadataOnly(metadataOnly bool) {
 // error-message detail.
 //
 // Metadata is cleared rather than allow-listed: it's a caller-supplied
-// map (LogDatabaseSwitch, LogSessionStart/End, LogConfigReload, and
-// any future Log* helper all accept one), so it's exactly as capable
+// map (LogSessionStart/End, LogConfigReload, and any
+// future Log* helper all accept one), so it's exactly as capable
 // of carrying real data as Parameters or Result, and an allowlist
 // would only protect the keys known about today. A denylist by field
 // name is what let issue #262 happen in the first place
@@ -483,21 +482,6 @@ func LogPromptResult(sessionID, tokenHash, requestID, promptName string, result 
 		entry.Error = err.Error()
 	}
 	Log(entry)
-}
-
-// LogDatabaseSwitch records a database context switch event.
-func LogDatabaseSwitch(sessionID, tokenHash, requestID, dbName string, metadata map[string]interface{}) {
-	if !IsEnabled() {
-		return
-	}
-	Log(TraceEntry{
-		SessionID: sessionID,
-		Type:      EntryTypeDatabaseSwitch,
-		Name:      dbName,
-		TokenHash: tokenHash,
-		RequestID: requestID,
-		Metadata:  metadata,
-	})
 }
 
 // LogConfigReload records a configuration reload event.

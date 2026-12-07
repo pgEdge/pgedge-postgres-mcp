@@ -759,17 +759,6 @@ func main() {
 	server := mcp.NewServer(contextAwareToolProvider)
 	server.SetResourceProvider(contextAwareResourceProvider)
 
-	// Set up database provider based on mode
-	// For STDIO mode, use a fixed session key
-	// For HTTP mode, use the auth token as session key with access control
-	if cfg.HTTP.Enabled {
-		databaseProvider := database.NewHTTPDatabaseProvider(clientManager, authEnabled, accessChecker)
-		server.SetDatabaseProvider(databaseProvider)
-	} else {
-		databaseProvider := database.NewStdioDatabaseProvider(clientManager)
-		server.SetDatabaseProvider(databaseProvider)
-	}
-
 	// Register prompts (only enabled ones)
 	promptRegistry := prompts.NewRegistry()
 	if cfg.Builtins.Prompts.IsPromptEnabled("explore-database") {

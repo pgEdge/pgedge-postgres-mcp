@@ -129,31 +129,11 @@ type PromptProvider interface {
 	Execute(name string, args map[string]string) (PromptResult, error)
 }
 
-// DatabaseInfo represents a database connection for listing
-type DatabaseInfo struct {
-	Name        string `json:"name"`
-	Host        string `json:"host"`
-	Port        int    `json:"port"`
-	Database    string `json:"database"`
-	User        string `json:"user"`
-	SSLMode     string `json:"sslmode"`
-	AllowWrites bool   `json:"allow_writes"`
-}
-
-// DatabaseProvider is an interface for managing database connections
-type DatabaseProvider interface {
-	// ListDatabases returns available databases and the current database name
-	ListDatabases(ctx context.Context) ([]DatabaseInfo, string, error)
-	// SelectDatabase sets the current database for the session
-	SelectDatabase(ctx context.Context, name string) error
-}
-
 // Server handles MCP protocol communication
 type Server struct {
 	tools          ToolProvider
 	resources      ResourceProvider
 	prompts        PromptProvider
-	databases      DatabaseProvider
 	debug          bool   // Enable debug logging for HTTP mode
 	stdioSessionID string // Session ID for STDIO mode tracing
 }
@@ -173,11 +153,6 @@ func (s *Server) SetResourceProvider(resources ResourceProvider) {
 // SetPromptProvider sets the prompt provider for the server
 func (s *Server) SetPromptProvider(prompts PromptProvider) {
 	s.prompts = prompts
-}
-
-// SetDatabaseProvider sets the database provider for the server
-func (s *Server) SetDatabaseProvider(databases DatabaseProvider) {
-	s.databases = databases
 }
 
 // Run starts the stdio server loop
