@@ -32,33 +32,6 @@ override_dh_auto_install:
 	install -D -m 644 debian/tmp/sbom/pgedge-postgres-mcp-sbom.json.asc debian/pgedge-postgres-mcp/usr/share/pgedge-postgres-mcp/pgedge-postgres-mcp-sbom.json.asc
 	install -d debian/pgedge-postgres-mcp/var/lib/pgedge/postgres-mcp
 	install -d debian/pgedge-postgres-mcp/var/log/pgedge/postgres-mcp
-	#CLI
-	syft dir:$(CURDIR)/cli -o cyclonedx-json > debian/tmp/sbom/pgedge-nla-cli-sbom.json || exit 1
-	KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/{print $5}' | head -n 1); export KEY_ID
-	gpg --armor --detach-sign \
-		--output debian/tmp/sbom/pgedge-nla-cli-sbom.json.asc \
-		debian/tmp/sbom/pgedge-nla-cli-sbom.json || exit 1
-	install -D -m 755 cli/pgedge-nla-cli debian/pgedge-nla-cli/usr/bin/pgedge-nla-cli
-	install -D -m 644 debian/nla-cli.yaml debian/pgedge-nla-cli/etc/pgedge/nla-cli.yaml
-	install -D -m 644 cli/LICENSE.md debian/pgedge-nla-cli/usr/share/doc/pgedge-nla-cli/LICENSE.md
-	install -D -m 644 cli/README.md debian/pgedge-nla-cli/usr/share/doc/pgedge-nla-cli/README.md
-	install -D -m 644 debian/tmp/sbom/pgedge-nla-cli-sbom.json debian/pgedge-nla-cli/usr/share/pgedge-nla-cli/pgedge-nla-cli-sbom.json
-	install -D -m 644 debian/tmp/sbom/pgedge-nla-cli-sbom.json.asc debian/pgedge-nla-cli/usr/share/pgedge-nla-cli/pgedge-nla-cli-sbom.json.asc
-	install -d debian/pgedge-nla-cli/etc/skel/.config/pgedge
-	# Web
-	syft dir:$(CURDIR)/web -o cyclonedx-json > debian/tmp/sbom/pgedge-nla-web-sbom.json || exit 1
-	KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/{print $5}' | head -n 1); export KEY_ID
-	gpg --armor --detach-sign \
-		--output debian/tmp/sbom/pgedge-nla-web-sbom.json.asc \
-		debian/tmp/sbom/pgedge-nla-web-sbom.json || exit 1
-	install -d debian/pgedge-nla-web/usr/share/pgedge/nla-web
-	cp -r web/dist/* debian/pgedge-nla-web/usr/share/pgedge/nla-web/
-	install -D -m 644 debian/pgedge-nla-web.nginx debian/pgedge-nla-web/etc/nginx/sites-available/pgedge-nla-web
-	install -D -m 644 web/LICENSE.md debian/pgedge-nla-web/usr/share/doc/pgedge-nla-web/LICENSE.md
-	install -D -m 644 web/README.md debian/pgedge-nla-web/usr/share/doc/pgedge-nla-web/README.md
-	install -d debian/pgedge-nla-web/var/log/pgedge/nla-web
-	install -D -m 644 debian/tmp/sbom/pgedge-nla-web-sbom.json debian/pgedge-nla-web/usr/share/pgedge-nla-web/pgedge-nla-web-sbom.json
-	install -D -m 644 debian/tmp/sbom/pgedge-nla-web-sbom.json.asc debian/pgedge-nla-web/usr/share/pgedge-nla-web/pgedge-nla-web-sbom.json.asc
 	# Note: the kb.db knowledgebase and the kb-builder tool are no longer shipped
 	# here. They now live in the standalone pgedge-ai-kb project.
 	rm -rf debian/tmp/sbom

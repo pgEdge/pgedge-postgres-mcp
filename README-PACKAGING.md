@@ -1,17 +1,20 @@
 # pgEdge Natural Language Agent - Packaging Guide
 
 This document provides guidance for creating native OS packages (RPM/DEB) for the
-pgEdge Natural Language Agent. The project produces four separate packages:
+pgEdge Natural Language Agent. The project produces two separate packages:
 
 1. **pgedge-postgres-mcp** - MCP server with HTTP/HTTPS API
-2. **pgedge-nla-cli** - Command-line chat client
-3. **pgedge-nla-web** - Web UI with React frontend
-4. **pgedge-nla-kb** - Pre-built knowledgebase database (optional)
+2. **pgedge-nla-kb** - Pre-built knowledgebase database (optional)
+
+As of 2.0.0 the command-line and web clients are no longer built or
+packaged. The `pgedge-postgres-mcp` package declares `Obsoletes` (RPM) and
+`Replaces`/`Breaks` (DEB) for `pgedge-nla-cli` and `pgedge-nla-web` below
+2.0.0, so upgrading removes the old client packages. The RPM spec is
+`pkg/rpm/pgedge-postgres-mcp.spec`.
 
 ## Prerequisites for Building
 
 - Go 1.26.11 or higher
-- Node.js 18 or higher (for Web UI)
 - make
 - git
 
@@ -81,13 +84,6 @@ http:
     rate_limit_window_minutes: 15  # Time window for rate limiting
     rate_limit_max_attempts: 10  # Max failed attempts per IP per window
 
-# LLM proxy settings (optional - for web UI)
-llm:
-  enabled: false
-  # provider: anthropic  # anthropic, openai, or ollama
-  # Set API keys via environment variables:
-  # ANTHROPIC_API_KEY or OPENAI_API_KEY
-
 # Knowledgebase database (for similarity_search tool)
 # Requires pgedge-nla-kb package
 knowledgebase:
@@ -110,14 +106,14 @@ YAML config file. It's loaded by systemd via `EnvironmentFile=`.
 # Database password (if not using peer authentication)
 # PGEDGE_DB_PASSWORD=your-secure-password
 
-# LLM API Keys (for web UI LLM proxy)
-# ANTHROPIC_API_KEY=your-anthropic-api-key
-# OPENAI_API_KEY=your-openai-api-key
+# Embedding provider API keys (only if embedding or the knowledgebase is used)
+# PGEDGE_OPENAI_API_KEY=your-openai-api-key
+# PGEDGE_GEMINI_API_KEY=your-gemini-api-key
 
 # Alternative: Full database connection string
 # PGEDGE_POSTGRES_CONNECTION_STRING=postgres://user:password@host:port/database?sslmode=prefer
 
-# Data directory (for tokens, users, and conversation history)
+# Data directory (for tokens, users, and the authentication database)
 # Default: /var/lib/pgedge/nla-server
 # PGEDGE_DATA_DIR=/var/lib/pgedge/nla-server
 
@@ -211,270 +207,7 @@ systemctl daemon-reload
 
 ---
 
-### 2. CLI Client Package (`pgedge-nla-cli`)
-
-**Build Command:**
-```bash
-cd /path/to/pgedge-postgres-mcp
-make clean-client
-make build-client
-```
-
-**Binary Location:**
-```
-bin/pgedge-nla-cli
-```
-
-**Files to Include:**
-
-```
-/usr/bin/pgedge-nla-cli                  # Main CLI binary
-/etc/pgedge/nla-cli.yaml                    # Default configuration (optional)
-/usr/share/doc/pgedge-nla-cli/README.md     # Documentation
-/usr/share/doc/pgedge-nla-cli/LICENSE       # License file
-/usr/share/man/man1/pgedge-pg-mcp-cli.1.gz  # Man page (if created)
-```
-
-**Default CLI Configuration** (`/etc/pgedge/nla-cli.yaml`):
-```yaml
-# pgEdge Natural Language Agent - CLI Client Configuration
-# User-specific config: ~/.config/pgedge/cli-config.yaml
-
-# MCP server connection
-mcp_server:
-  url: "http://localhost:8080/mcp/v1"
-  # auth_token: ""  # Set via PGEDGE_MCP_TOKEN env var
-
-# LLM provider settings
-llm:
-  provider: anthropic  # anthropic, openai, or ollama
-  model: claude-sonnet-5-5
-  # API keys set via environment:
-  # ANTHROPIC_API_KEY or OPENAI_API_KEY
-
-  # Optional: Ollama configuration
-  # ollama:
-  #   url: http://localhost:11434
-  #   model: llama3
-
-# UI preferences
-ui:
-  color: true
-  markdown_rendering: true
-  prompt_caching: true
-```
-
-**Post-Install Script Actions:**
-```bash
-# Set binary permissions
-chmod 755 /usr/bin/pgedge-nla-cli
-
-# Create config directory template
-mkdir -p /etc/skel/.config/pgedge
-chmod 755 /etc/skel/.config/pgedge
-```
-
-**DO NOT INCLUDE:**
-- Test files
-- Development dependencies
-- Chat history files (`~/.config/pgedge/chat_*.json`)
-
----
-
-### 3. Web UI Package (`pgedge-nla-web`)
-
-**Build Commands:**
-```bash
-cd /path/to/pgedge-postgres-mcp/web
-
-# Install dependencies (do NOT ship node_modules)
-npm install
-
-# Build production bundle
-npm run build
-
-# The production build will be in: web/dist/
-```
-
-**Production Build Location:**
-```
-web/dist/           # Contains minified HTML, CSS, JS, and assets
-```
-
-**Files to Include:**
-
-```
-/usr/share/pgedge/nla-web/                  # Web root (web/dist/ contents)
-  ├── index.html
-  ├── assets/
-  │   ├── index-*.js                        # Minified JavaScript bundles
-  │   ├── index-*.css                       # Minified CSS
-  │   └── *.woff2                           # Font files
-  └── vite.svg                              # Favicon
-
-/etc/nginx/sites-available/pgedge-nla-web   # Nginx config
-/usr/lib/systemd/system/pgedge-nla-web.service  # Systemd unit (if using standalone server)
-/usr/share/doc/pgedge-nla-web/README.md     # Documentation
-/usr/share/doc/pgedge-nla-web/LICENSE       # License file
-```
-
-**Nginx Configuration** (`/etc/nginx/sites-available/pgedge-nla-web`):
-```nginx
-# pgEdge Natural Language Agent - Web UI Nginx Configuration
-#
-# Enable with: ln -s /etc/nginx/sites-available/pgedge-nla-web /etc/nginx/sites-enabled/
-# Then: systemctl reload nginx
-
-server {
-    listen 80;
-    server_name nla.example.com;
-
-    # Redirect HTTP to HTTPS (recommended for production)
-    # return 301 https://$server_name$request_uri;
-
-    # Or serve directly over HTTP (development only)
-    root /usr/share/pgedge/nla-web;
-    index index.html;
-
-    # Gzip compression
-    gzip on;
-    gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript;
-    gzip_vary on;
-
-    # Security headers
-    add_header X-Frame-Options "SAMEORIGIN" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-XSS-Protection "1; mode=block" always;
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-
-    # React Router - serve index.html for all routes
-    location / {
-        try_files $uri $uri/ /index.html;
-    }
-
-    # Proxy API requests to MCP server
-    location /api/ {
-        proxy_pass http://localhost:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded_Proto $scheme;
-
-        # Timeouts for long-running LLM requests
-        proxy_connect_timeout 90s;
-        proxy_send_timeout 90s;
-        proxy_read_timeout 90s;
-    }
-
-    # Proxy MCP endpoint
-    location /mcp/ {
-        proxy_pass http://localhost:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded_Proto $scheme;
-
-        # Timeouts for long-running queries
-        proxy_connect_timeout 90s;
-        proxy_send_timeout 90s;
-        proxy_read_timeout 90s;
-    }
-
-    # Cache static assets
-    location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
-        expires 1y;
-        add_header Cache-Control "public, immutable";
-    }
-}
-
-# HTTPS configuration (uncomment and configure for production)
-# server {
-#     listen 443 ssl http2;
-#     server_name nla.example.com;
-#
-#     ssl_certificate /etc/ssl/certs/nla.example.com.crt;
-#     ssl_certificate_key /etc/ssl/private/nla.example.com.key;
-#
-#     # Modern SSL configuration
-#     ssl_protocols TLSv1.2 TLSv1.3;
-#     ssl_ciphers HIGH:!aNULL:!MD5;
-#     ssl_prefer_server_ciphers on;
-#
-#     # ... rest of config same as HTTP block above ...
-# }
-```
-
-**Alternative: Standalone Systemd Unit** (if not using Nginx):
-
-**Note:** This is only needed if the web UI will be served by its own HTTP server
-instead of Nginx. For most deployments, use Nginx as shown above.
-
-```ini
-[Unit]
-Description=pgEdge Natural Language Agent - Web UI Server
-Documentation=https://github.com/pgEdge/pgedge-postgres-mcp
-After=network.target pgedge-postgres-mcp.service
-Requires=pgedge-postgres-mcp.service
-
-[Service]
-Type=simple
-User=pgedge
-Group=pgedge
-WorkingDirectory=/usr/share/pgedge/nla-web
-
-# Serve using a simple HTTP server (for development)
-# For production, use Nginx configuration above
-ExecStart=/usr/bin/python3 -m http.server 3000
-
-# Environment
-Environment="CONFIG_FILE=/etc/pgedge/nla-web-config.json"
-
-# Security
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ProtectHome=true
-ReadOnlyPaths=/usr/share/pgedge/nla-web
-
-# Logging
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=pgedge-nla-web
-
-# Restart policy
-Restart=on-failure
-RestartSec=5s
-
-[Install]
-WantedBy=multi-user.target
-```
-
-**Post-Install Script Actions:**
-```bash
-# Set ownership
-chown -R root:root /usr/share/pgedge/nla-web
-chmod 755 /usr/share/pgedge/nla-web
-find /usr/share/pgedge/nla-web -type f -exec chmod 644 {} \;
-find /usr/share/pgedge/nla-web -type d -exec chmod 755 {} \;
-
-# Note: Do NOT enable/start the service automatically
-# Users should configure Nginx or their preferred web server
-echo "Web UI installed to /usr/share/pgedge/nla-web"
-echo "Configure Nginx: ln -s /etc/nginx/sites-available/pgedge-nla-web /etc/nginx/sites-enabled/"
-```
-
-**DO NOT INCLUDE:**
-- Source files (`web/src/`)
-- Node modules (`web/node_modules/`)
-- Development configs (`web/vite.config.ts`, `web/tsconfig.json`)
-- Development server files
-- `.env` files
-
----
-
-### 4. Knowledgebase Database Package (`pgedge-nla-kb`)
+### 2. Knowledgebase Database Package (`pgedge-nla-kb`)
 
 The knowledgebase database is produced by the standalone
 [pgEdge AI Knowledgebase Builder](https://github.com/pgEdge/pgedge-ai-kb)
@@ -633,16 +366,6 @@ systemctl start pgedge-postgres-mcp
 **Recommended:**
 - postgresql-server (any version 11+)
 
-### CLI Client (`pgedge-nla-cli`)
-**Runtime Dependencies:**
-- libc (glibc or musl)
-- terminal emulator with UTF-8 support
-
-### Web UI (`pgedge-nla-web`)
-**Runtime Dependencies:**
-- nginx (or any web server)
-- pgedge-postgres-mcp (for API backend)
-
 ### Knowledgebase (`pgedge-nla-kb`)
 **Runtime Dependencies:**
 - None (standalone SQLite database)
@@ -671,22 +394,6 @@ Description: Model Context Protocol (MCP) server that enables natural language
  query execution, schema analysis, and semantic search capabilities.
 ```
 
-**pgedge-nla-cli:**
-```
-Summary: pgEdge Natural Language Agent - CLI Client
-Description: Command-line chat client for interacting with PostgreSQL databases
- using natural language. Connects to Natural Language Agent and supports
- multiple LLM providers (Anthropic Claude, OpenAI, Ollama).
-```
-
-**pgedge-nla-web:**
-```
-Summary: pgEdge Natural Language Agent - Web UI
-Description: Modern React-based web interface for the pgEdge Natural Language
- Agent. Provides an intuitive UI for natural language database queries,
- monitoring, and administration.
-```
-
 **pgedge-nla-kb:**
 ```
 Summary: pgEdge Natural Language Agent - Knowledgebase Database
@@ -705,7 +412,6 @@ Description: Pre-built knowledgebase database containing embeddings for
 
 # Configuration files
 /etc/pgedge/*.yaml                  0644 root:root
-/etc/nginx/sites-available/*        0644 root:root
 
 # Systemd units
 /usr/lib/systemd/system/*           0644 root:root
@@ -719,11 +425,6 @@ Description: Pre-built knowledgebase database containing embeddings for
 
 # Log directories
 /var/log/pgedge/nla-server/         0750 pgedge:pgedge
-
-# Web files
-/usr/share/pgedge/nla-web/          0755 root:root
-/usr/share/pgedge/nla-web/*         0644 root:root (files)
-/usr/share/pgedge/nla-web/*/        0755 root:root (dirs)
 
 # Documentation
 /usr/share/doc/*/                   0755 root:root
@@ -741,15 +442,11 @@ Before packaging, verify builds are production-ready:
 file bin/pgedge-postgres-mcp
 # Should show: "ELF 64-bit LSB executable ... stripped"
 
-# 2. Verify web build is minified
-ls -lh web/dist/assets/
-# JS files should be small (minified and gzipped)
-
-# 3. Check for debug symbols (should be removed)
+# 2. Check for debug symbols (should be removed)
 nm bin/pgedge-postgres-mcp | grep -i debug
 # Should return nothing
 
-# 4. Verify no test files in distribution
+# 3. Verify no test files in distribution
 find bin/ -name "*test*"
 # Should return nothing
 ```
@@ -762,44 +459,28 @@ find bin/ -name "*test*"
 /etc/pgedge/
 ├── nla-server.yaml                 # Server config
 ├── nla-server.env                  # Server environment (optional)
-├── nla-cli.yaml                    # CLI config (optional)
 └── custom-definitions.yaml         # Custom prompts/resources (optional)
 
 /usr/bin/
-├── pgedge-postgres-mcp              # Server binary
-└── pgedge-nla-cli                 # CLI binary
+└── pgedge-postgres-mcp              # Server binary
 
 /usr/lib/systemd/system/
-├── pgedge-postgres-mcp.service      # Server systemd unit
-└── pgedge-nla-web.service         # Web UI systemd unit (optional)
+└── pgedge-postgres-mcp.service      # Server systemd unit
 
 /usr/share/pgedge/
-├── nla-kb/                        # Knowledgebase (optional package)
-│   └── kb.db                      # Pre-built knowledgebase database
-└── nla-web/                       # Web UI files
-    ├── index.html
-    └── assets/
-
-/etc/nginx/sites-available/
-└── pgedge-nla-web                 # Nginx config
+└── nla-kb/                        # Knowledgebase (optional package)
+    └── kb.db                      # Pre-built knowledgebase database
 
 /var/lib/pgedge/
 └── nla-server/                    # Server data/state (PGEDGE_DATA_DIR)
     ├── tokens.json                # API authentication tokens
-    ├── users.json                 # User credentials
-    └── conversations.db           # Conversation history (SQLite)
+    └── users.json                 # User credentials
 
 /var/log/pgedge/
 └── nla-server/                    # Server logs (if file logging enabled)
 
 /usr/share/doc/
 ├── pgedge-postgres-mcp/
-│   ├── README.md
-│   └── LICENSE
-├── pgedge-nla-cli/
-│   ├── README.md
-│   └── LICENSE
-├── pgedge-nla-web/
 │   ├── README.md
 │   └── LICENSE
 └── pgedge-nla-kb/
@@ -828,25 +509,6 @@ sudo systemctl start pgedge-postgres-mcp
 sudo systemctl status pgedge-postgres-mcp
 ```
 
-### 2. Web UI Setup (with Nginx)
-```bash
-# Enable Nginx site
-sudo ln -s /etc/nginx/sites-available/pgedge-nla-web /etc/nginx/sites-enabled/
-sudo nginx -t
-sudo systemctl reload nginx
-
-# Access at: http://localhost/
-```
-
-### 3. CLI Usage
-```bash
-# Set API token
-export PGEDGE_MCP_TOKEN="your-token-here"
-
-# Start chat
-pgedge-pg-mcp-cli
-```
-
 ---
 
 ## Notes for Packagers
@@ -854,28 +516,25 @@ pgedge-pg-mcp-cli
 1. **Static Binaries**: All Go binaries are statically linked and have no external
    library dependencies beyond libc.
 
-2. **Web Assets**: The web UI must be built during package creation. DO NOT ship
-   source files or node_modules.
-
-3. **Service User**: All services run as the `pgedge` user for security. Create
+2. **Service User**: All services run as the `pgedge` user for security. Create
    this user during package installation.
 
-4. **Default Configs**: Ship sane defaults that work out-of-box for testing,
+3. **Default Configs**: Ship sane defaults that work out-of-box for testing,
    but require configuration for production (especially auth tokens).
 
-5. **Documentation**: Include links to online documentation in package
+4. **Documentation**: Include links to online documentation in package
    descriptions and README files.
 
-6. **Systemd Integration**: Enable but don't start services by default. Users
+5. **Systemd Integration**: Enable but don't start services by default. Users
    should configure first.
 
-7. **Logging**: Default to systemd journal. File logging is optional and
+6. **Logging**: Default to systemd journal. File logging is optional and
    configured in config files.
 
-8. **Upgrades**: Preserve configuration files during upgrades. Mark config
+7. **Upgrades**: Preserve configuration files during upgrades. Mark config
    files as `%config(noreplace)` in RPM or as conffiles in DEB.
 
-9. **SELinux/AppArmor**: See security configuration sections below for
+8. **SELinux/AppArmor**: See security configuration sections below for
    required policy modules and profiles.
 
 ---
