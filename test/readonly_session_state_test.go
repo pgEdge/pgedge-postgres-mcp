@@ -75,7 +75,7 @@ func TestReadOnlySessionStateDoesNotPersist(t *testing.T) {
 
 	// Pin the server's pool to one connection, so that every request in a
 	// case is served by the connection the first request tampered with.
-	server, err := StartMCPServer(t, connString, "dummy-key-for-testing",
+	server, err := StartMCPServer(t, connString,
 		"-config", writeSingleConnPoolConfig(t))
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)

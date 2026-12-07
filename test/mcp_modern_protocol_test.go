@@ -85,7 +85,7 @@ func modernMeta(protocolVersion string) map[string]interface{} {
 }
 
 func TestModernProtocol_ServerDiscover(t *testing.T) {
-	server, err := StartHTTPMCPServer(t, "", "test-key", "localhost:18711", false)
+	server, err := StartHTTPMCPServer(t, "", "localhost:18711", false)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestModernProtocol_ServerDiscover(t *testing.T) {
 // from that step. This asserts that pass-through is a no-op rather than a
 // corruption: the fields keep the same values, not duplicates or blanks.
 func TestModernProtocol_ServerDiscover_AsModernRequest(t *testing.T) {
-	server, err := StartHTTPMCPServer(t, "", "test-key", "localhost:18719", false)
+	server, err := StartHTTPMCPServer(t, "", "localhost:18719", false)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -207,7 +207,7 @@ func countKey(raw []byte, key string) int {
 }
 
 func TestModernProtocol_ToolsList_WithHeaders(t *testing.T) {
-	server, err := StartHTTPMCPServer(t, "", "test-key", "localhost:18712", false)
+	server, err := StartHTTPMCPServer(t, "", "localhost:18712", false)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -254,7 +254,7 @@ func TestModernProtocol_ToolsList_WithHeaders(t *testing.T) {
 }
 
 func TestModernProtocol_MissingHeaders_RejectedWith400(t *testing.T) {
-	server, err := StartHTTPMCPServer(t, "", "test-key", "localhost:18713", false)
+	server, err := StartHTTPMCPServer(t, "", "localhost:18713", false)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -273,7 +273,7 @@ func TestModernProtocol_MissingHeaders_RejectedWith400(t *testing.T) {
 }
 
 func TestModernProtocol_UnsupportedVersion_RejectedWith400(t *testing.T) {
-	server, err := StartHTTPMCPServer(t, "", "test-key", "localhost:18714", false)
+	server, err := StartHTTPMCPServer(t, "", "localhost:18714", false)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -293,7 +293,7 @@ func TestModernProtocol_UnsupportedVersion_RejectedWith400(t *testing.T) {
 }
 
 func TestModernProtocol_MissingClientCapabilities_RejectedWith400(t *testing.T) {
-	server, err := StartHTTPMCPServer(t, "", "test-key", "localhost:18715", false)
+	server, err := StartHTTPMCPServer(t, "", "localhost:18715", false)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -319,7 +319,7 @@ func TestModernProtocol_MissingClientCapabilities_RejectedWith400(t *testing.T) 
 }
 
 func TestModernProtocol_ToolCall_MismatchedMcpName_RejectedWith400(t *testing.T) {
-	server, err := StartHTTPMCPServer(t, "", "test-key", "localhost:18716", false)
+	server, err := StartHTTPMCPServer(t, "", "localhost:18716", false)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -348,7 +348,7 @@ func TestModernProtocol_ToolCall_MismatchedMcpName_RejectedWith400(t *testing.T)
 }
 
 func TestModernProtocol_LegacyRequestsUnaffected(t *testing.T) {
-	server, err := StartHTTPMCPServer(t, "", "test-key", "localhost:18717", false)
+	server, err := StartHTTPMCPServer(t, "", "localhost:18717", false)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -382,7 +382,7 @@ func TestModernProtocol_LegacyRequestsUnaffected(t *testing.T) {
 }
 
 func TestModernProtocol_ResourceNotFound_ErrorCodeByEra(t *testing.T) {
-	server, err := StartHTTPMCPServer(t, "", "test-key", "localhost:18718", false)
+	server, err := StartHTTPMCPServer(t, "", "localhost:18718", false)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -429,7 +429,7 @@ func TestModernProtocol_ResourceNotFound_ErrorCodeByEra(t *testing.T) {
 // apart from a legacy HTTP+SSE server that doesn't host this endpoint
 // at all.
 func TestModernProtocol_Initialize_RejectedAsMethodNotFound(t *testing.T) {
-	server, err := StartHTTPMCPServer(t, "", "test-key", "localhost:18720", false)
+	server, err := StartHTTPMCPServer(t, "", "localhost:18720", false)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -462,7 +462,7 @@ func TestModernProtocol_Initialize_RejectedAsMethodNotFound(t *testing.T) {
 // unknown method under modern _meta at the same time, since nothing
 // covers that path today").
 func TestModernProtocol_UnknownMethod_RejectedWith404(t *testing.T) {
-	server, err := StartHTTPMCPServer(t, "", "test-key", "localhost:18721", false)
+	server, err := StartHTTPMCPServer(t, "", "localhost:18721", false)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -492,7 +492,7 @@ func TestModernProtocol_UnknownMethod_RejectedWith404(t *testing.T) {
 // also marks a request modern, closing the trap without touching any
 // genuinely legacy client.
 func TestModernProtocol_HeaderOnlySignal_MissingBodyMeta_RejectedWith400(t *testing.T) {
-	server, err := StartHTTPMCPServer(t, "", "test-key", "localhost:18722", false)
+	server, err := StartHTTPMCPServer(t, "", "localhost:18722", false)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -524,7 +524,7 @@ func TestModernProtocol_HeaderOnlySignal_MissingBodyMeta_RejectedWith400(t *test
 // is no actual value to compare the header against, so this is not a
 // header/body mismatch (-32020), just a missing required field.
 func TestModernProtocol_HeaderOnlySignal_MisspelledProtocolVersionKey_RejectedWith400(t *testing.T) {
-	server, err := StartHTTPMCPServer(t, "", "test-key", "localhost:18723", false)
+	server, err := StartHTTPMCPServer(t, "", "localhost:18723", false)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -557,7 +557,7 @@ func TestModernProtocol_HeaderOnlySignal_MisspelledProtocolVersionKey_RejectedWi
 // transports agree on an identical request now that stdio's handlePing
 // was fixed too.
 func TestModernProtocol_Ping_HasResultType(t *testing.T) {
-	server, err := StartHTTPMCPServer(t, "", "test-key", "localhost:18724", false)
+	server, err := StartHTTPMCPServer(t, "", "localhost:18724", false)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}

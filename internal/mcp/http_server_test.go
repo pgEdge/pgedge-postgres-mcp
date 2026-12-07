@@ -1096,14 +1096,12 @@ func TestBuildHandler_ClientIPResolution(t *testing.T) {
 			server := NewServer(tools)
 
 			var seen string
-			handler, err := server.buildHandler(&HTTPConfig{
+			handler, err := server.buildHandlerWith(&HTTPConfig{
 				ClientIP: tt.resolver,
-				SetupHandlers: func(mux *http.ServeMux) error {
-					mux.HandleFunc("/client-ip", func(w http.ResponseWriter, r *http.Request) {
-						seen = auth.GetIPAddressFromContext(r.Context())
-					})
-					return nil
-				},
+			}, func(mux *http.ServeMux) {
+				mux.HandleFunc("/client-ip", func(w http.ResponseWriter, r *http.Request) {
+					seen = auth.GetIPAddressFromContext(r.Context())
+				})
 			})
 			if err != nil {
 				t.Fatalf("unexpected error building handler: %v", err)
@@ -1125,13 +1123,10 @@ func TestBuildHandler_PanicRecoveryReturnsJSON500(t *testing.T) {
 	tools := &mockToolProvider{}
 	server := NewServer(tools)
 
-	handler, err := server.buildHandler(&HTTPConfig{
-		SetupHandlers: func(mux *http.ServeMux) error {
-			mux.HandleFunc("/panic", func(w http.ResponseWriter, r *http.Request) {
-				panic("boom")
-			})
-			return nil
-		},
+	handler, err := server.buildHandlerWith(&HTTPConfig{}, func(mux *http.ServeMux) {
+		mux.HandleFunc("/panic", func(w http.ResponseWriter, r *http.Request) {
+			panic("boom")
+		})
 	})
 	if err != nil {
 		t.Fatalf("unexpected error building handler: %v", err)
@@ -1221,13 +1216,10 @@ func TestBuildHandler_ErrAbortHandlerNotRecovered(t *testing.T) {
 	tools := &mockToolProvider{}
 	server := NewServer(tools)
 
-	handler, err := server.buildHandler(&HTTPConfig{
-		SetupHandlers: func(mux *http.ServeMux) error {
-			mux.HandleFunc("/abort", func(w http.ResponseWriter, r *http.Request) {
-				panic(http.ErrAbortHandler)
-			})
-			return nil
-		},
+	handler, err := server.buildHandlerWith(&HTTPConfig{}, func(mux *http.ServeMux) {
+		mux.HandleFunc("/abort", func(w http.ResponseWriter, r *http.Request) {
+			panic(http.ErrAbortHandler)
+		})
 	})
 	if err != nil {
 		t.Fatalf("unexpected error building handler: %v", err)

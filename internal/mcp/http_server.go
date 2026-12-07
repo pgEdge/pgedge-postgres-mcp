@@ -31,18 +31,17 @@ import (
 
 // HTTPConfig holds configuration for HTTP/HTTPS server mode
 type HTTPConfig struct {
-	Addr           string                         // Server address (e.g., ":8080")
-	TLSEnable      bool                           // Enable HTTPS
-	CertFile       string                         // Path to TLS certificate file
-	KeyFile        string                         // Path to TLS key file
-	ChainFile      string                         // Optional path to certificate chain file
-	AuthEnabled    bool                           // Enable HTTP authentication
-	Validator      *auth.Validator                // Validates API tokens, session tokens and OAuth access tokens
-	OAuth          *oauth.Server                  // OAuth 2.0 authorisation server; nil when OAuth is inactive
-	ClientIP       *auth.ClientIPResolver         // Resolves the client address; nil means socket only
-	AllowedOrigins []string                       // Origins accepted in the Origin header; empty means loopback only
-	SetupHandlers  func(mux *http.ServeMux) error // Optional callback to add custom handlers before auth middleware
-	Debug          bool                           // Enable debug logging
+	Addr           string                 // Server address (e.g., ":8080")
+	TLSEnable      bool                   // Enable HTTPS
+	CertFile       string                 // Path to TLS certificate file
+	KeyFile        string                 // Path to TLS key file
+	ChainFile      string                 // Optional path to certificate chain file
+	AuthEnabled    bool                   // Enable HTTP authentication
+	Validator      *auth.Validator        // Validates API tokens, session tokens and OAuth access tokens
+	OAuth          *oauth.Server          // OAuth 2.0 authorisation server; nil when OAuth is inactive
+	ClientIP       *auth.ClientIPResolver // Resolves the client address; nil means socket only
+	AllowedOrigins []string               // Origins accepted in the Origin header; empty means loopback only
+	Debug          bool                   // Enable debug logging
 }
 
 // buildHandler assembles the full mux and middleware chain used in HTTP
@@ -50,15 +49,19 @@ type HTTPConfig struct {
 // JSON 404 catch-all and panic recovery) can be exercised directly in
 // tests without binding a real listener.
 func (s *Server) buildHandler(config *HTTPConfig) (http.Handler, error) {
+	return s.buildHandlerWith(config, nil)
+}
+
+// buildHandlerWith is buildHandler with an optional hook that adds extra
+// routes to the mux before the catch-all is registered. Only tests pass
+// one, to put a route behind the middleware chain.
+func (s *Server) buildHandlerWith(config *HTTPConfig, extra func(mux *http.ServeMux)) (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/mcp/v1", s.handleHTTPRequest)
 	mux.HandleFunc("/health", s.handleHealthCheck)
 
-	// Call custom handler setup if provided (allows main.go to add LLM proxy endpoints)
-	if config.SetupHandlers != nil {
-		if err := config.SetupHandlers(mux); err != nil {
-			return nil, fmt.Errorf("failed to setup custom handlers: %w", err)
-		}
+	if extra != nil {
+		extra(mux)
 	}
 
 	// Mount the OAuth authorisation server's endpoints (metadata,
@@ -83,7 +86,7 @@ func (s *Server) buildHandler(config *HTTPConfig) (http.Handler, error) {
 	// Validate the Origin header ahead of authentication, so a request
 	// from an unexpected origin is turned away before any credential is
 	// examined. Wrapping the whole mux rather than the MCP handler alone
-	// covers /health and the LLM proxy routes as well.
+	// covers /health and every other route as well.
 	//
 	// The OAuth login form and device verification form both submit
 	// same-origin to their own endpoints (/oauth/authorize,

@@ -24,12 +24,7 @@ func TestMCPCompliance(t *testing.T) {
 		connString = "postgres://localhost/postgres?sslmode=disable"
 	}
 
-	apiKey := os.Getenv("TEST_ANTHROPIC_API_KEY")
-	if apiKey == "" {
-		apiKey = "dummy-key-for-testing"
-	}
-
-	server, err := StartMCPServer(t, connString, apiKey)
+	server, err := StartMCPServer(t, connString)
 	if err != nil {
 		t.Fatalf("Failed to start MCP server: %v", err)
 	}

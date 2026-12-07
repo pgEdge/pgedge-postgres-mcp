@@ -38,7 +38,7 @@ func TestQueryDatabaseRowLimitSurvivesTrailingComment(t *testing.T) {
 		t.Skip("TEST_PGEDGE_POSTGRES_CONNECTION_STRING not set")
 	}
 
-	server, err := StartMCPServer(t, connString, "dummy-key-for-testing")
+	server, err := StartMCPServer(t, connString)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
