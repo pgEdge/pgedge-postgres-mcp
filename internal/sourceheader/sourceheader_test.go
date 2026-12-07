@@ -33,7 +33,7 @@ import (
 
 // headerLines is how far into a file the notice must appear. It is generous
 // because a banner may legitimately carry other content first, such as the
-// usage text in web/scripts/take-screenshots.js.
+// usage text in a script.
 const headerLines = 30
 
 // copyrightLine and licenceLine are the two statements every source file must

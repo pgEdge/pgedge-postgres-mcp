@@ -48,7 +48,7 @@ type Config struct {
 	// Custom definitions file path (for user-defined prompts and resources)
 	CustomDefinitionsPath string `yaml:"custom_definitions_path"`
 
-	// Data directory path (for conversation history, etc.)
+	// Data directory path (for auth.db and other server state)
 	DataDir string `yaml:"data_dir"`
 
 	// Warnings lists settings that were found but are no longer supported.

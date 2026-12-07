@@ -110,7 +110,6 @@ services:
             - PGEDGE_OPENAI_API_KEY=${PGEDGE_OPENAI_API_KEY}
             - PGEDGE_OLLAMA_URL=${PGEDGE_OLLAMA_URL}
             # Custom base URLs (for proxies or self-hosted endpoints)
-            - PGEDGE_OPENAI_BASE_URL=${PGEDGE_OPENAI_BASE_URL:-}
             - PGEDGE_VOYAGE_BASE_URL=${PGEDGE_VOYAGE_BASE_URL:-}
             - PGEDGE_OPENAI_EMBEDDING_BASE_URL=${PGEDGE_OPENAI_EMBEDDING_BASE_URL:-}
             # Knowledgebase configuration
