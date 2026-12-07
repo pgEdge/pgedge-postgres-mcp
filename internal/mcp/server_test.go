@@ -330,60 +330,6 @@ func TestScannerConstants(t *testing.T) {
 	}
 }
 
-func TestListDatabasesResponseStruct(t *testing.T) {
-	resp := ListDatabasesResponse{
-		Databases: []DatabaseInfo{
-			{Name: "db1", Host: "localhost", Port: 5432},
-			{Name: "db2", Host: "localhost", Port: 5433},
-		},
-		Current: "db1",
-	}
-
-	if len(resp.Databases) != 2 {
-		t.Errorf("expected 2 databases, got %d", len(resp.Databases))
-	}
-	if resp.Current != "db1" {
-		t.Errorf("expected current 'db1', got %q", resp.Current)
-	}
-}
-
-func TestSelectDatabaseParamsStruct(t *testing.T) {
-	params := SelectDatabaseParams{Name: "testdb"}
-	if params.Name != "testdb" {
-		t.Errorf("expected name 'testdb', got %q", params.Name)
-	}
-}
-
-func TestSelectDatabaseResponseStruct(t *testing.T) {
-	// Success response
-	success := SelectDatabaseResponse{
-		Success: true,
-		Current: "testdb",
-		Message: "Switched to database",
-	}
-	if !success.Success {
-		t.Error("expected success=true")
-	}
-	if success.Current != "testdb" {
-		t.Errorf("expected current 'testdb', got %q", success.Current)
-	}
-	if success.Message != "Switched to database" {
-		t.Errorf("expected message 'Switched to database', got %q", success.Message)
-	}
-
-	// Error response
-	errResp := SelectDatabaseResponse{
-		Success: false,
-		Error:   "database not found",
-	}
-	if errResp.Success {
-		t.Error("expected success=false")
-	}
-	if errResp.Error != "database not found" {
-		t.Errorf("expected error 'database not found', got %q", errResp.Error)
-	}
-}
-
 func TestDatabaseInfoStruct(t *testing.T) {
 	info := DatabaseInfo{
 		Name:     "testdb",

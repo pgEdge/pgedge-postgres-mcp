@@ -275,10 +275,6 @@ func (s *Server) handleRequest(req JSONRPCRequest) {
 		s.handlePromptsList(req)
 	case "prompts/get":
 		s.handlePromptsGet(req)
-	case "pgedge/listDatabases":
-		s.handleListDatabases(req)
-	case "pgedge/selectDatabase":
-		s.handleSelectDatabase(req)
 	default:
 		sendError(req.ID, -32601, "Method not found", nil)
 	}
@@ -502,90 +498,6 @@ func (s *Server) handlePromptsGet(req JSONRPCRequest) {
 	if err != nil {
 		sendError(req.ID, -32603, "Prompt execution error", err.Error())
 		return
-	}
-
-	sendResponseFor(req, result, false)
-}
-
-// ListDatabasesResponse is the response for pgedge/listDatabases
-type ListDatabasesResponse struct {
-	Databases []DatabaseInfo `json:"databases"`
-	Current   string         `json:"current"`
-}
-
-// SelectDatabaseParams are the parameters for pgedge/selectDatabase
-type SelectDatabaseParams struct {
-	Name string `json:"name"`
-}
-
-// SelectDatabaseResponse is the response for pgedge/selectDatabase
-type SelectDatabaseResponse struct {
-	Success bool   `json:"success"`
-	Current string `json:"current,omitempty"`
-	Message string `json:"message,omitempty"`
-	Error   string `json:"error,omitempty"`
-}
-
-func (s *Server) handleListDatabases(req JSONRPCRequest) {
-	if s.databases == nil {
-		sendError(req.ID, -32601, "Database management not supported", nil)
-		return
-	}
-
-	// Use background context for stdio mode (no HTTP request context available)
-	databases, current, err := s.databases.ListDatabases(context.Background())
-	if err != nil {
-		sendError(req.ID, -32603, "Failed to list databases", err.Error())
-		return
-	}
-
-	result := ListDatabasesResponse{
-		Databases: databases,
-		Current:   current,
-	}
-
-	sendResponseFor(req, result, false)
-}
-
-func (s *Server) handleSelectDatabase(req JSONRPCRequest) {
-	if s.databases == nil {
-		sendError(req.ID, -32601, "Database management not supported", nil)
-		return
-	}
-
-	paramsBytes, err := json.Marshal(req.Params)
-	if err != nil {
-		sendError(req.ID, -32602, "Invalid params", err.Error())
-		return
-	}
-	var params SelectDatabaseParams
-	if err := json.Unmarshal(paramsBytes, &params); err != nil {
-		sendError(req.ID, -32602, "Invalid params", err.Error())
-		return
-	}
-
-	if params.Name == "" {
-		sendError(req.ID, -32602, "Invalid params", "database name is required")
-		return
-	}
-
-	// Use background context for stdio mode (no HTTP request context available)
-	if err := s.databases.SelectDatabase(context.Background(), params.Name); err != nil {
-		result := SelectDatabaseResponse{
-			Success: false,
-			Error:   err.Error(),
-		}
-		sendResponseFor(req, result, false)
-		return
-	}
-
-	tracing.LogDatabaseSwitch(s.stdioSessionID, "",
-		fmt.Sprintf("%v", req.ID), params.Name, nil)
-
-	result := SelectDatabaseResponse{
-		Success: true,
-		Current: params.Name,
-		Message: fmt.Sprintf("Switched to database: %s", params.Name),
 	}
 
 	sendResponseFor(req, result, false)

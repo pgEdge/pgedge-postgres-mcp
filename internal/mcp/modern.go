@@ -198,7 +198,7 @@ func mergeModernFields(result interface{}, cacheable bool) (map[string]interface
 
 // wrapModernResult adds resultType and _meta.serverInfo to a result
 // from a method the spec does not classify as cacheable (tools/call,
-// prompts/get, and this server's pgedge/* extensions). Falls back to
+// and prompts/get). Falls back to
 // the unwrapped result on a marshal error, which should not happen for
 // any result type this server produces; sendResponseForRequest and
 // wrapModernHTTPResult treat that fallback as "serve it unwrapped
