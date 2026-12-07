@@ -49,7 +49,7 @@ The pgEdge Postgres MCP Server is a security-sensitive application that:
 - `/internal/auth/` - Authentication and authorization
 - `/internal/tools/` - MCP tools handling SQL execution
 - `/internal/database/` - Database operations and credential storage
-- `/web/src/` - Web UI handling user input and sessions (planned)
+- `/internal/oauth/` - OAuth sign-in page, grants, and token issuance
 
 ## Security Audit Checklist
 
@@ -122,8 +122,8 @@ The pgEdge Postgres MCP Server is a security-sensitive application that:
 - Integer overflow
 - Nil pointer dereference
 
-**React/TypeScript (Client)**
-- XSS via dangerouslySetInnerHTML
+**OAuth Sign-in Pages (HTML templates in `/internal/oauth/templates`)**
+- XSS via unescaped template output
 - Open redirects
 - Sensitive data in localStorage
 - CSRF protection

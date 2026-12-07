@@ -4,14 +4,15 @@
 
 ## Project Structure
 
-The pgEdge Postgres MCP Server is a single Go project with an embedded
-React web client:
+The pgEdge Postgres MCP Server is a single Go project. It ships no client;
+MCP clients such as Claude Code connect to it (removed in 2.0, see
+`docs/guide/upgrading-2.0.md`):
 
-- `/cmd` - Command-line entry points (server, CLI client, KB builder).
+- `/cmd` - The server entry point (`cmd/pgedge-pg-mcp-svr`).
 
-- `/internal` - Core Go packages (MCP server, tools, resources, auth, chat).
+- `/internal` - Core Go packages (MCP server, tools, resources, auth, OAuth).
 
-- `/web` - Web client application (React/JavaScript).
+- `/test` - Integration tests against a built server and real database.
 
 - `/docs` - Documentation in markdown format with lowercase filenames.
 
@@ -39,7 +40,6 @@ Use sub-agents proactively to preserve context in the main conversation.
 **Proactively delegate to sub-agents** for:
 
 - Any Go implementation task (use **golang-expert**)
-- Any React/JavaScript implementation task (use **react-expert**)
 - Complex domain questions requiring research
 - Tasks that would consume significant context in the main conversation
 
@@ -53,8 +53,6 @@ conversation for coordination and higher-level decisions.
 
 - **golang-expert** - Go development: features, bugs, architecture, review.
 
-- **react-expert** - React/MUI development: components, features, bugs.
-
 - **documentation-writer** - Documentation following project style guide.
 
 **Advisory Agents** (research and recommend):
@@ -63,7 +61,7 @@ conversation for coordination and higher-level decisions.
 
 - **mcp-server-expert** - MCP protocol, tool implementation, debugging.
 
-- **testing-framework-architect** - Test strategies for Go and React.
+- **testing-framework-architect** - Test strategies for Go.
 
 - **security-auditor** - Security review, vulnerability detection, OWASP.
 
@@ -82,7 +80,8 @@ Follow this workflow for implementation tasks:
 
 2. Use sub-agents for complex domain questions.
 
-3. Run `make test` before marking implementation complete.
+3. Run `make test` (and `make test-integration` for `/test`) before
+   marking implementation complete.
 
 4. Review security implications for auth, input handling, or query changes.
 
@@ -90,8 +89,8 @@ Follow this workflow for implementation tasks:
 
 ## General
 
-- Always kill the MCP server and Vite server when no longer needed if they
-  have been started to test something.
+- Always kill the MCP server when no longer needed if it has been started
+  to test something.
 
 ## Documentation
 
@@ -221,16 +220,8 @@ git grep -n "1\.2\.3"   # the version being replaced
 
 The minimal set of places to update:
 
-- `web/package.json`, along with the `version` fields in
-  `web/package-lock.json`. Run `npm version <version> --no-git-tag-version`
-  in `web/` rather than editing them by hand.
-
 - `internal/mcp/server.go`, in the `ServerVersion` constant. The server
-  reports it over MCP `initialize`, on `/health`, and in the OpenAPI
-  specification.
-
-- `internal/chat/mcp_client.go`, in the `ClientVersion` constant. The CLI
-  reports it in `--version` and its welcome banner.
+  reports it over MCP `initialize` and on `/health`.
 
 - `docs/changelog.md`, which needs a new release heading with the date, and
   the entries moved out of `[Unreleased]`.
@@ -245,23 +236,14 @@ The minimal set of places to update:
   `COMPONENT_VERSION` is unset, which affects local package builds only;
   update it if you rely on those.
 
-Two things deliberately need no update, and should not be given one:
-
-- The web client's `CLIENT_VERSION` in `web/src/lib/mcp-client.js` is
-  injected from `web/package.json` by the `define` in `vite.config.js` and
-  `vitest.config.js`. Bumping the manifest is enough. It was previously a
-  literal, which is exactly how it came to sit at `1.0.0-alpha5` through
-  five subsequent releases whilst every other version moved on.
-
-- The `version` label in `Dockerfile.cli`, `Dockerfile.server`, and
-  `Dockerfile.web` carries only `major.minor`, so a patch release leaves it
-  alone.
+The `version` label in `Dockerfile.server` carries only `major.minor`, so
+a patch release leaves it alone.
 
 ## Tests
 
 - Provide unit and integration tests for Go packages.
 
-- Execute tests with `go test` or `npm test` (for web client).
+- Execute tests with `go test`.
 
 - Write automated tests for all functions and features; use mocking where
   needed.

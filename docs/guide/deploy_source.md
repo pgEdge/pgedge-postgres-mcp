@@ -13,9 +13,15 @@ running in a test environment in minutes.
 Before deploying the server from source, you need to install and obtain:
 
 - a Postgres database (with pg_description support)
-- an LLM Provider API key: [Anthropic](https://console.anthropic.com/),
-  [OpenAI](https://platform.openai.com/), or [Ollama](https://ollama.ai/)
-  (local/free)
+- an MCP client, such as
+  [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or
+  [Claude Desktop](https://claude.ai/download); the client supplies the
+  language model.
+- optionally, an embedding provider for semantic search:
+  [Voyage AI](https://www.voyageai.com/),
+  [OpenAI](https://platform.openai.com/),
+  [Gemini](https://aistudio.google.com/apikey), or a local
+  [Ollama](https://ollama.ai/) installation.
 
 In your Postgres database, you'll [create a `LOGIN` user](https://www.postgresql.org/docs/18/sql-createrole.html); the user name and password will be shared in the configuration file used for deployment.
 
@@ -84,58 +90,35 @@ PGEDGE_EMBEDDING_PROVIDER=voyage
 PGEDGE_EMBEDDING_MODEL=voyage-3
 ```
 
-Provide your API key in the LLM API KEYS section:
+Provide the embedding provider's API key, or the Ollama URL, in the
+`API KEYS` section:
 
 ```bash
 # ============================================================================
-# LLM API KEYS
+# API KEYS
 # ============================================================================
-# Anthropic API key (for Claude models and Voyage embeddings)
-# Get your key from: https://console.anthropic.com/
-PGEDGE_ANTHROPIC_API_KEY=your-anthropic-api-key-here
-
-# OpenAI API key (for GPT models and OpenAI embeddings)
-# Get your key from: https://platform.openai.com/
+# OpenAI: https://platform.openai.com/
 PGEDGE_OPENAI_API_KEY=your-openai-api-key-here
 
-# Google Gemini API key (for Gemini models and Gemini embeddings)
-# Get your key from: https://aistudio.google.com/apikey
-PGEDGE_GEMINI_API_KEY=your-gemini-api-key-here
-
-# Ollama server URL (for local models)
-# Default: http://localhost:11434 (change if Ollama runs elsewhere)
+# Ollama (for local models)
 PGEDGE_OLLAMA_URL=http://localhost:11434
 ```
 
-During deployment, users are created for the deployment; you can specify
-user information in the `AUTHENTICATION CONFIGURATION` section.  For a
-simple test environment, the `INIT_USERS` property is the simplest
-configuration:
+During deployment, users and API tokens are created for the deployment;
+you can specify them in the `AUTHENTICATION` section. For a simple test
+environment, the `INIT_USERS` property is the simplest configuration:
 
 ```bash
 # ============================================================================
-# AUTHENTICATION CONFIGURATION
+# AUTHENTICATION
 # ============================================================================
-# The server supports both token-based and user-based authentication
-# simultaneously. You can initialize both types during container
-# startup.
-
-# Initialize tokens (comma-separated list)
-# Use for service-to-service authentication or API access
-# Format: token1,token2,token3
-# Example: INIT_TOKENS=my-secret-token-1,my-secret-token-2
-INIT_TOKENS=
-
-# Initialize users (comma-separated list of username:password
-# pairs)
-# Use for interactive user authentication with session tokens
-# Format: username1:password1,username2:password2
+# Initialize users (username:password pairs, comma-separated)
 # Example: INIT_USERS=alice:secret123,bob:secret456
 INIT_USERS=
 
-# Client token for CLI access (if using token authentication)
-# This should match one of the tokens in INIT_TOKENS
-MCP_CLIENT_TOKEN=
+# Initialize API tokens (comma-separated)
+# Example: INIT_TOKENS=my-token-1,my-token-2
+INIT_TOKENS=
 ```
 
 `INIT_USERS` only adds users that are not in the users file yet; a user
@@ -144,35 +127,17 @@ password later, run the server's `-update-user` command against the
 users file in the data volume. To remove a user, delete the entry from
 `INIT_USERS` and run the `-delete-user` command; otherwise, the next
 start adds the user again. The server watches the users file and ends
-the sessions of a changed or removed user. If the server logs a warning
-that it cannot watch the users file, restart it after each change.
-
-You also need to specify the LLM provider information in the
-`LLM CONFIGURATION FOR CLIENTS` section:
-
-```bash
-# ============================================================================
-# LLM CONFIGURATION FOR CLIENTS
-# ============================================================================
-# Default LLM provider for chat clients: anthropic, openai,
-# gemini, or ollama
-PGEDGE_LLM_PROVIDER=anthropic
-
-# Default LLM model for chat clients
-# Anthropic: claude-sonnet-5-5, claude-opus-5-5,
-#             etc.
-# OpenAI: gpt-5-main, gpt-6-luna, gpt-4-turbo, etc.
-# Gemini: gemini-2.5-flash, gemini-2.5-pro, etc.
-# Ollama: llama3, mistral, etc.
-PGEDGE_LLM_MODEL=claude-sonnet-5-5
-```
+the OAuth grants of a changed or removed user. If the server logs a
+warning that it cannot watch the users file, restart it after each
+change.
 
 **Use the Command Line to Create a User**
 
+In the following example, the `-add-user` command adds a user who can
+sign in through OAuth; the command prompts for the password:
+
 ```bash
-# Add a user for web access
-./bin/pgedge-postgres-mcp -add-user admin -user-password \
-"your_password"
+./bin/pgedge-postgres-mcp -add-user -username admin
 ```
 
 **Deploy the Server**
@@ -183,9 +148,11 @@ Then, use the following command to start the `pgedge-postgres-mcp`:
 ./bin/pgedge-postgres-mcp
 ```
 
-**Connect with a Browser and Authenticate**
+**Connect an MCP Client**
 
-Then, use your browser to open [http://localhost:8080](http://localhost:8080) and authenticate with the server.
+Then, connect Claude Code or another MCP client to the server; see the
+[Quick Start](quickstart.md) for client configuration, and
+[Authentication - OAuth](auth_oauth.md) for signing in over HTTP.
 
 !!! success "You're ready!"
     Start asking questions about your database in natural language.

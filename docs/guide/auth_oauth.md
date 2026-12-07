@@ -13,9 +13,8 @@ store a long-lived credential of its own.
 
 - Claude Desktop and the Claude mobile apps use OAuth when the server
   is added as a remote connector.
-- The bundled CLI chat client uses OAuth by default in HTTP mode.
-- The bundled web client uses OAuth when the server advertises it,
-  falling back to username and password otherwise.
+- Claude Code uses OAuth when the server is added as a remote HTTP
+  server without an `Authorization` header.
 - Any other MCP client that supports OAuth discovery can use it too.
 
 Machine-to-machine callers that cannot open a browser should continue
@@ -73,10 +72,7 @@ http://localhost/callback
 
 Listing anything in `http.auth.oauth.allowed_redirect_uris` replaces
 that list rather than adding to it, so repeat any of the three you
-still need alongside your own. The issuer's own
-`<issuer>/oauth/callback`, and `<origin>/oauth/callback` for each
-origin in `http.allowed_origins`, are accepted automatically and need
-no entry here.
+still need alongside your own.
 
 Dynamic client registration is enabled by default, and clients register
 the redirect URI they will use, which must itself be one the server
@@ -95,13 +91,14 @@ http:
     auth:
         methods:
             api_tokens: true
-            password_login: true
             oauth: true
 ```
 
-Every method defaults to `true`, so an existing configuration that
-never mentions `methods` keeps working exactly as before. At least one
-method must remain enabled while authentication itself is enabled.
+Both methods default to `true`. At least one method must remain usable
+while authentication itself is enabled; OAuth is usable only when
+`http.auth.oauth.issuer` is also set. The server refuses to start
+otherwise. The password login method was removed in 2.0.0; see
+[Upgrading to 2.0.0](upgrading-2.0.md).
 
 ## Startup Output and Discovery
 
@@ -150,7 +147,7 @@ WWW-Authenticate: Bearer resource_metadata="http://localhost:8099/.well-known/oa
 ## Persistent State
 
 The authorisation server keeps its state in `auth.db`, a SQLite database in
-the data directory beside `conversations.db`. The state includes client
+the data directory. The state includes client
 registrations, authorisation codes, device codes and access and refresh
 tokens. It survives a server restart, so signed-in clients stay signed in.
 
@@ -187,7 +184,7 @@ access token. If the users file is missing at start-up, or emptied whilst
 the server runs, even temporarily, every OAuth client is signed out.
 
 For the full behaviour and the data directory settings, see
-[Persistent Sessions and the auth.db File](authentication.md#persistent-sessions-and-the-authdb-file).
+[OAuth State and the auth.db File](authentication.md#oauth-state-and-the-authdb-file).
 
 ## Claude Desktop and Claude Mobile
 
@@ -201,53 +198,24 @@ without repeating the steps. See
 [Configuring the Server for use with Claude Desktop](claude_desktop.md)
 for the `stdio` route and this remote route side by side.
 
-## CLI Behaviour
+## Claude Code
 
-The CLI chat client's `auth_mode` setting accepts `auto`, `none`,
-`token`, `user` and `oauth`. The default, `auto`, tries OAuth first and
-falls back to token or username and password authentication when the
-server does not advertise OAuth.
+Add the server to Claude Code as a remote HTTP server, without an
+`Authorization` header, so that Claude Code signs in with OAuth.
 
-By default, the CLI opens a browser and completes the authorisation
-code grant through a loopback redirect. Pass `--no-browser`, or set
-`no_browser: true` in the CLI configuration file, to use the device
-authorisation grant instead; the CLI then prints a URL and a code for
-the user to enter on another device. The `/logout` slash command
-revokes the current OAuth session and clears its cached tokens.
-
-The CLI caches OAuth tokens in a file named `oauth-tokens.yaml`,
-stored beside its preferences file, and refreshes them automatically
-as they approach expiry.
-
-The CLI accepts OAuth only when the issuer the server advertises
-matches the URL the CLI was given, so where a deployment answers on
-more than one hostname, point the CLI at the issuer's own public URL.
-
-In the following example, the `-mcp-auth-mode` flag and `-no-browser`
-flag select the device authorisation grant:
+In the following example, the `claude mcp add` command registers the
+server's `/mcp/v1` endpoint under the name `pgedge`:
 
 ```bash
-./bin/pgedge-nla-cli -mcp-auth-mode oauth -no-browser \
-    -mcp-url https://mcp.example.com
+claude mcp add --transport http pgedge https://mcp.example.com/mcp/v1
 ```
 
-## Web Client Behaviour
-
-The bundled web client discovers OAuth from the server's metadata and,
-when the server advertises it, shows a single Sign in button in place
-of the username and password form. Signing in redirects the browser to
-the server's login page and back to the web client's own origin.
-
-The web client's origin must appear in `http.allowed_origins`, because
-the server derives the OAuth redirect URI it accepts,
-`<origin>/oauth/callback`, from each origin in that list. See
-[Browser Origins](configuration.md#browser-origins) for the setting.
-
-```yaml
-http:
-    allowed_origins:
-        - https://mcp.example.com
-```
+Run the `/mcp` command inside Claude Code, or `claude mcp login pgedge`
+from a shell, and sign in on the server's login page in the browser.
+Claude Code uses a loopback redirect URI, which the default
+`allowed_redirect_uris` list accepts. See the
+[Claude Code MCP documentation](https://code.claude.com/docs/en/mcp)
+for the full set of options.
 
 ## Device Consent Page
 
@@ -356,7 +324,7 @@ only the authorisation code and, later, the access and refresh tokens
 leave the server. Refresh and access tokens follow the lifetimes
 configured under `http.auth.oauth`, and the token endpoint rate-limits
 repeated failed grants per client IP address, the same limiter used
-for password login. Serve the issuer over `https` in any deployment
+for the login page. Serve the issuer over `https` in any deployment
 reachable from outside the machine it runs on; the server refuses a
 plain `http` issuer for any host other than `localhost` or a loopback
 address.
@@ -385,24 +353,17 @@ made whilst the server was stopped.
 If a client cannot discover OAuth, confirm that
 `/.well-known/oauth-authorization-server` returns a JSON document
 rather than a `404`; a `404` means `oauth.issuer` is unset, the
-`oauth` method is disabled, or authentication itself is disabled. The
-CLI treats any discovery failure the same way in `auto` mode, not just
-a `404`: an error status, an unreadable document, one naming another
-issuer, or a request that never reaches the server all make it fall
-back to the previous authentication. Set `auth_mode` to `oauth` to have
-it report the failure instead.
+`oauth` method is disabled, or authentication itself is disabled.
 
 If sign-in completes but the client never receives its token, check
 that the client's redirect URI appears in
-`http.auth.oauth.allowed_redirect_uris`, or that the web client's
-origin appears in `http.allowed_origins` so the server can derive it
-automatically.
+`http.auth.oauth.allowed_redirect_uris`.
 
 If a browser refuses to post the login form, or a request to
 `/oauth/authorize` is rejected before the login page even renders,
 check the server's Origin handling; see [Browser Origins and DNS
 Rebinding](security.md#browser-origins-and-dns-rebinding).
 
-If the CLI or web client reports the same failure only in headless
-environments, use the device authorisation grant: pass `--no-browser`
-to the CLI, or complete the code shown on another device.
+If a client reports the same failure only in headless environments,
+use the device authorisation grant if the client supports it, and
+complete the code shown on another device.

@@ -145,29 +145,6 @@ query := fmt.Sprintf("SELECT * FROM %s WHERE id = %d", table, id)
 - [ ] No user enumeration via error messages
 - [ ] Account lockout doesn't confirm user exists
 
-## React Component Review
-
-### XSS Prevention
-
-- [ ] No `dangerouslySetInnerHTML` with user data
-- [ ] User input is escaped in display
-- [ ] URLs are validated before use in links
-- [ ] Event handlers don't eval user input
-
-### Sensitive Data
-
-- [ ] Passwords not stored in state
-- [ ] Tokens stored securely (httpOnly cookies preferred)
-- [ ] Sensitive data cleared on logout
-- [ ] No sensitive data in URL parameters
-
-### API Calls
-
-- [ ] CSRF protection on mutations
-- [ ] Auth tokens sent securely
-- [ ] Error responses handled safely
-- [ ] Loading states don't expose sensitive info
-
 ## Configuration Review
 
 ### Secrets Management
@@ -229,18 +206,6 @@ govulncheck ./...
 - [ ] No known vulnerabilities
 - [ ] Dependencies are actively maintained
 - [ ] Minimal dependency footprint
-
-### Node Dependencies
-
-```bash
-# Check for vulnerabilities
-npm audit
-```
-
-- [ ] package-lock.json committed
-- [ ] No high/critical vulnerabilities
-- [ ] Dev dependencies not in production
-- [ ] Regular dependency updates
 
 ## Pre-Commit Checklist
 

@@ -179,16 +179,6 @@ Postgres MCP Server.
 - Monitor CVEs
 - Use parameterized queries
 
-### React/Node Dependencies
-
-**Risk:** Supply chain attacks, known vulnerabilities
-
-**Mitigation:**
-
-- Regular `npm audit`
-- Lockfile verification
-- Dependency review
-
 ### Go Dependencies
 
 **Risk:** Vulnerable dependencies

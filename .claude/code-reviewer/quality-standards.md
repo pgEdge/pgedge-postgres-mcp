@@ -26,16 +26,6 @@ Server project.
 | Constant | PascalCase or ALL_CAPS | `MaxRetries`, `DEFAULT_TIMEOUT` |
 | Interface | PascalCase, often -er | `Reader`, `TokenValidator` |
 
-**JavaScript/React:**
-
-| Element | Convention | Example |
-|---------|------------|---------|
-| Component | PascalCase | `UserProfile` |
-| Hook | camelCase, use prefix | `useAuth`, `useConnections` |
-| Function | camelCase | `fetchData` |
-| Constant | SCREAMING_SNAKE_CASE | `MAX_RETRIES` |
-| PropTypes | ComponentName.propTypes | `UserProfile.propTypes` |
-
 ### Documentation
 
 **Required documentation:**
@@ -155,38 +145,6 @@ defer func() {
 }()
 ```
 
-### JavaScript Error Handling
-
-**Handle promise rejections:**
-
-```javascript
-// BAD
-const data = await fetchData();
-
-// GOOD
-try {
-    const data = await fetchData();
-} catch (error) {
-    // Handle error appropriately
-}
-```
-
-**Check error properties safely:**
-
-```javascript
-// BAD
-catch (error) {
-    console.log(error.message);  // error may not have message
-}
-
-// GOOD
-catch (error) {
-    if (error instanceof Error) {
-        console.log(error.message);
-    }
-}
-```
-
 ## Testing Standards
 
 ### Coverage Requirements
@@ -196,7 +154,6 @@ catch (error) {
 | Business logic | 90% |
 | API handlers | 85% |
 | Utilities | 80% |
-| UI components | 70% |
 
 ### Test Organization
 
@@ -206,26 +163,12 @@ catch (error) {
 - Integration tests: `/test/integration/`
 - Table-driven tests for multiple scenarios
 
-**React:**
-
-- Unit tests: Co-located or in `/web/tests/`
-- Component tests: Test behavior, not implementation
-- Integration tests: `/test/integration/`
-
 ### Test Naming
 
 ```go
 // Go - Descriptive function names
 func TestCreateUser_WithValidInput_ReturnsUser(t *testing.T)
 func TestCreateUser_WithDuplicateUsername_ReturnsError(t *testing.T)
-```
-
-```javascript
-// JavaScript - describe/it blocks
-describe('CreateUser', () => {
-    it('returns user when input is valid', () => {})
-    it('returns error when username is duplicate', () => {})
-})
 ```
 
 ## Code Duplication

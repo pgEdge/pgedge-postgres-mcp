@@ -18,34 +18,29 @@ using Docker containers and Kubernetes (Helm).
 
 ## Docker Images
 
-The pgEdge Natural Language Agent provides pre-built Dockerfiles for all
-components.
+The pgEdge Natural Language Agent provides a Dockerfile for the MCP server.
+As of 2.0.0, the project no longer builds the `nla-cli` and `nla-web`
+images; see [Upgrading to 2.0.0](docs/guide/upgrading-2.0.md).
 
 ### Available Dockerfiles
 
-The following Dockerfiles are available in the repository root:
+The following Dockerfile is available in the repository root:
 
 - **[Dockerfile.server](Dockerfile.server)** - MCP server with PostgreSQL
   tools
-- **[Dockerfile.cli](Dockerfile.cli)** - Command-line chat client
-- **[Dockerfile.web](Dockerfile.web)** - React-based web UI with Nginx
 
-All images use multi-stage builds for minimal size and run as non-root users
-for security.
+The image uses a multi-stage build for minimal size and runs the server as
+a non-root user for security.
 
 ### Building Container Images
 
 ```bash
-# Build all images
+# Build the image
 docker build -f Dockerfile.server -t ghcr.io/pgedge/mcp-server:latest .
-docker build -f Dockerfile.cli -t ghcr.io/pgedge/nla-cli:latest .
-docker build -f Dockerfile.web -t ghcr.io/pgedge/nla-web:latest .
 
 # Tag for versioning
 VERSION=$(git describe --tags --always)
 docker tag ghcr.io/pgedge/mcp-server:latest ghcr.io/pgedge/mcp-server:${VERSION}
-docker tag ghcr.io/pgedge/nla-cli:latest ghcr.io/pgedge/nla-cli:${VERSION}
-docker tag ghcr.io/pgedge/nla-web:latest ghcr.io/pgedge/nla-web:${VERSION}
 
 # Build with BuildKit for better performance
 DOCKER_BUILDKIT=1 docker build -f Dockerfile.server -t ghcr.io/pgedge/mcp-server:latest .
@@ -154,9 +149,9 @@ The MCP server stores persistent data in a configurable directory, controlled by
 the `PGEDGE_DATA_DIR` environment variable. This directory contains:
 
 - **`tokens.json`** - API authentication tokens
-- **`users.json`** - User credentials (username/password auth)
-- **`conversations.db`** - SQLite database for conversation history
-- **User preferences** - Per-user settings and configurations
+- **`users.json`** - User accounts for OAuth sign-in
+- **`auth.db`** - SQLite database for OAuth clients, grants, and tokens,
+  created only when OAuth is active
 
 ### Docker Compose Configuration
 
@@ -279,7 +274,6 @@ options. At minimum, you need:
   administers the database
 - `APP_DB_PASSWORD` - Password for the read-only `app` role that the MCP
   Server connects as
-- `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` - LLM provider API key
 
 **Upgrading an Existing Deployment:**
 
@@ -409,7 +403,7 @@ server:
   persistence:
     enabled: true # Enable persistent data directory
     size: 1Gi
-    # Data stored: tokens.json, users.json, conversations.db
+    # Data stored: tokens.json, users.json, auth.db
 
 ingress:
   enabled: true
@@ -424,8 +418,9 @@ ingress:
 
 ### Data Persistence in Kubernetes
 
-When running in Kubernetes, the data directory (containing authentication and
-conversation history) should be persisted using a PersistentVolumeClaim:
+When running in Kubernetes, the data directory (containing the
+authentication files and `auth.db`) should be persisted using a
+PersistentVolumeClaim:
 
 ```yaml
 server:
@@ -452,10 +447,8 @@ Images are published to GitHub Container Registry (GHCR).
 ### Pulling Images
 
 ```bash
-# Pull latest images
+# Pull the latest image
 docker pull ghcr.io/pgedge/mcp-server:latest
-docker pull ghcr.io/pgedge/nla-web:latest
-docker pull ghcr.io/pgedge/nla-cli:latest
 
 # Pull specific version
 docker pull ghcr.io/pgedge/mcp-server:1.0.0
@@ -525,7 +518,7 @@ jobs:
 
 ### Image Security
 
-- **Run as non-root**: All images run as unprivileged users (UID 1000)
+- **Run as non-root**: The server runs as an unprivileged user (UID 1001)
 - **Read-only root filesystem**: Containers use read-only root filesystems
   where possible
 - **No new privileges**: `allowPrivilegeEscalation: false` in Kubernetes
@@ -561,7 +554,7 @@ docker-compose --env-file .env up -d
 # Use kubectl to create secrets
 kubectl create secret generic pgedge-secrets \
   --from-literal=postgres-password='your-password' \
-  --from-literal=anthropic-api-key='your-key' \
+  --from-literal=openai-api-key='your-key' \
   --namespace pgedge
 
 # Or use external secret managers
@@ -588,9 +581,9 @@ spec:
     - Egress
   ingress:
     - from:
-        - podSelector:
+        - namespaceSelector:
             matchLabels:
-              app.kubernetes.io/component: web
+              kubernetes.io/metadata.name: ingress-nginx
       ports:
         - protocol: TCP
           port: 8080
@@ -628,9 +621,6 @@ docker-compose logs --tail=100 pgedge-postgres-mcp
 ```bash
 # Server logs
 kubectl logs -f deployment/pgedge-postgres-mcp -n pgedge
-
-# Web UI logs
-kubectl logs -f deployment/pgedge-nla-web -n pgedge
 
 # Previous container logs (after crash)
 kubectl logs deployment/pgedge-postgres-mcp -n pgedge --previous

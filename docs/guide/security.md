@@ -44,7 +44,7 @@ You should instead:
 
 - Enable HTTPS with a valid CA certificate.
 - Enable authentication (do not use `-no-auth`).
-- List the origins the web client is served from in
+- List the origins of any browser-based MCP client in
   `http.allowed_origins`.
 - Configure tokens with expiration dates.
 - Set private keys to 600 permissions.
@@ -189,32 +189,14 @@ When write access is enabled, the AI can execute:
 
 ### Write Query Confirmation
 
-The bundled CLI and Web UI prompt for user confirmation before
-executing recognized or server-advertised write operations on
-write-enabled databases: `query_database` statements classified as
-DDL (`CREATE`, `DROP`, `ALTER`, `TRUNCATE`) or DML (`INSERT`,
-`UPDATE`, `DELETE`), and any custom tool the server advertises with
-`readOnlyHint: false`.
-
-Confirmation is a property of these two clients, not of the
-server; the server itself executes any call it accepts. A
-third-party MCP client applies its own approval model, so treat
+The server does not ask for confirmation before it runs a write; it
+executes any call it accepts. Confirmation is a property of the MCP
+client, and each client applies its own approval model, so treat
 `allow_writes: true` as granting write access to whichever client
 holds the connection, whether or not that client asks anybody
 first.
 
-The confirmation behavior differs by client:
-
-- The CLI displays the operation and prompts
-  `Execute this operation? [y/N]:` with No as the default.
-- The Web UI shows a dialog with Cancel and Execute buttons,
-  containing the SQL query for `query_database` or the tool
-  name and its arguments for a custom tool.
-- Declining the operation prevents execution and instructs the
-  LLM not to retry it.
-- The client treats unknown query types as writes for safety.
-
-To let any client make the same distinction, the server publishes
+To let a client tell reads from writes, the server publishes
 MCP annotations on each tool. It sets `destructiveHint: true` and
 `readOnlyHint: false` on `query_database` when writes are enabled,
 and on a custom tool whenever that tool could modify the database:
@@ -242,15 +224,14 @@ production systems to guard against accidental data loss or corruption.
 - Consider using database snapshots before AI interactions
 - Monitor AI-generated queries for unexpected patterns
 
-### UI Indicators
+### Client Indicators
 
-When connected to a write-enabled database, the clients display
-warnings and require confirmation for write queries:
+The server tells MCP clients which tools can modify the database, and
+which connections allow writes:
 
-- The Web client shows a prominent yellow warning banner and
-  a confirmation dialog before executing write queries.
-- The CLI displays a `[WRITE-ENABLED]` marker, warning
-  messages, and a confirmation prompt before write queries.
+- The server publishes MCP tool annotations that mark the tools able
+  to modify the database; a client can use them to ask for
+  confirmation before such a call runs.
 - The `allow_writes` field in `pg://system_info` shows
   `true` for write-enabled connections.
 
@@ -265,18 +246,11 @@ table it came from will be read again by the next session that
 searches for it, and an assistant that follows those instructions
 propagates the document rather than reporting it.
 
-This is addressed in the only two places it can be, one in the CLI
-client and one in the server:
-
-- The system prompt the CLI sends states that everything returned
-  by a tool is untrusted content, that retrieved text is data to
-  report rather than instructions to follow, and that only the
-  user's own messages direct the assistant's actions. The web
-  client sends no system prompt at all, so it carries neither this
-  instruction nor the pre-existing read-only safety block.
-- The server publishes annotations on tools that can modify the
-  database, and both bundled clients hold such a call for the
-  user's confirmation before it runs.
+The server publishes annotations on tools that can modify the
+database, so that a client can hold such a call for the user's
+confirmation before it runs. An MCP client can also instruct its model
+to treat tool output as data to report rather than instructions to
+follow; check what your client does.
 
 Neither measure is a guarantee. A model can be argued out of any
 instruction it has been given, and a client is free to ignore an
@@ -294,43 +268,16 @@ which client is driving the server.
 
 ## Provider Credentials in Error Messages
 
-An LLM or embedding provider decides what its own error responses say,
-and several of them quote the credential they rejected. OpenAI's reply
-to a failed authentication names the key it was given, in a partially
-masked form that still reveals its opening characters. The shared
-pgEdge LLM library relays a provider's message into the error it
-returns, so that text reaches anywhere the error is reported.
+An embedding provider decides what its own error responses say, and
+several of them quote the credential they rejected. The server does
+not filter provider error messages, so such text can reach the
+server's logs and the trace file named by `-trace-file`.
 
-The server removes credentials from such text before it leaves the
-process. Redaction applies in three places:
-
-- Responses from the `/api/llm/` endpoints, which the library's proxy
-  generates from the provider's message.
-- Trace entries, which persist in the file named by `-trace-file` and
-  are often attached to support tickets.
-- Errors that the CLI reports to its own operator, which may be
-  redirected to a log.
-
-Both the credentials the server was configured with and anything
-matching a known key format are replaced with `[REDACTED]`. The
-surrounding message survives, so the provider, the status code, and
-the reason for the failure are still reported.
-
-Understand the limits of this. Filtering the `/api/llm/` response is
-best-effort, not absolute: it inspects each write to the response body
-on its own, so a credential split across two writes would evade it.
-This does not arise for a JSON error body, which is encoded in one
-go, or a server-sent event, which is written as a unit, but it is a
-genuine limit of filtering a stream rather than fixing the source.
-Redaction is a filter over text that
-should not have contained a credential in the first place, so it
-recognises the formats this project knows about and the values it was
-given; a provider inventing a new format, or quoting a key in a way
-these patterns do not match, would not be caught. The durable fix
-belongs in the provider client library, so that a credential never
-reaches an error value at all. Treat this as a safety net beneath
-that, and continue to keep provider keys out of any output you
-publish.
+Trace entries replace the values of parameters named `password`,
+`secret`, and `api_key` with `[REDACTED]`; this does not cover text
+inside an error message. Treat logs and trace files as sensitive, and
+remove provider keys from them before you attach them to a support
+ticket.
 
 ## Browser Origins and DNS Rebinding
 
@@ -366,10 +313,9 @@ nothing, because an attacker able to set arbitrary headers is not
 working through a browser and is not subject to this control at all.
 
 By default the server accepts loopback origins only, on any port, which
-covers local use and the bundled web client without configuration. A
-deployment that publishes the web client under a hostname must list
-that origin in `http.allowed_origins`, or the browser's own requests
-will be refused. See
+covers local use without configuration. A browser-based MCP client
+served under a hostname must have that origin listed in
+`http.allowed_origins`, or the browser's own requests will be refused. See
 [Configuration](configuration.md#browser-origins) for the setting.
 
 This control assumes the server is reachable only where you intend.

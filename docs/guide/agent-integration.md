@@ -70,7 +70,7 @@ automatically.
 
 Add this block to the `.cursorrules` file in your
 project root. Cursor applies these rules to all
-conversations within the project.
+chats within the project.
 
 ## Tips for Effective Tool Selection
 

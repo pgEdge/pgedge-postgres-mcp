@@ -62,7 +62,6 @@ The following operations do **not** require authentication:
 
 - `initialize` - Protocol handshake
 - `ping` - Health check
-- `tools/call` with `authenticate_user` - Initial login
 
 All other operations require a valid bearer token.
 
@@ -166,7 +165,6 @@ h.userInfo = userInfo
 **Allowed Operations:**
 - `initialize`
 - `ping`
-- `tools/call` with `authenticate_user` tool
 
 **Access:** Public
 
@@ -525,7 +523,8 @@ Integration tests should:
 
 **Cause:** Invalid or expired token
 
-**Solution:** Obtain a new token via `authenticate_user` tool
+**Solution:** Create a new API token with `-add-token`, or sign in
+through OAuth again
 
 ### "Permission denied: superuser privileges required"
 

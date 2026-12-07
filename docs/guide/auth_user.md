@@ -1,11 +1,13 @@
 # Authentication - User Management
 
-User accounts provide interactive authentication with session-based access. Users authenticate with username and password to receive a 24-hour session token.
+User accounts let people sign in to the server through
+[OAuth](auth_oauth.md); a user enters a username and password on the
+server's login page, and the client receives an access token. The client
+never handles the password itself.
 
 - Use an [*API Token*](auth_token.md) for direct machine-to-machine access.  Tokens are long-lived and easily managed by administrators.
-- Use a [*User Account*](auth_user.md) for interactive applications; an account is session-based, and users can manage own password access.
-- Use [*OAuth*](auth_oauth.md) so a client can sign this account in
-  without ever handling the password itself.
+- Use a *User Account* with [*OAuth*](auth_oauth.md) for interactive
+  clients such as Claude Code and Claude Desktop.
 
 ## Default File Locations
 
@@ -26,10 +28,7 @@ sudo chown $USER:$USER /etc/pgedge
 ```
 
 The user file uses bcrypt-hashed passwords (cost factor 12), and requires that
-permissions are set to `0600` (owner read/write only). Each session token
-generated as a result of user authentication is 32 bytes and valid for 24
-hours. The server stores sessions in `auth.db`, so they survive a restart,
-and a user may hold up to 10 at once; the oldest is ended first.
+permissions are set to `0600` (owner read/write only).
 
 When configuring user authentication, you should keep the following best practices in mind:
 
@@ -40,38 +39,12 @@ When configuring user authentication, you should keep the following best practic
 - Always use HTTPS for secure password transmission in production.
 - Regularly prompt your users to update passwords.
 
-**Session Management**
-
-- Store session tokens securely (not in localStorage for web apps)
-- Users should re-authenticate before a token expires.
-- Implement proper logout processing, with client-side token deletion.
-- The server limits each user to 10 concurrent sessions, ending the oldest
-  session first.
-
 **Account Security**
 
 - Configure `max_failed_attempts_before_lockout` to automatically disable accounts after repeated failed login attempts.
 - Log successful and failed authentication events.
 - Disable accounts after a period of inactivity.
 - Use annotations to track user roles and permissions.
-
-When integrating authentication with your applications, check the session token's expiration date and time before use; if the token is valid, connect with the token:
-
-```python
-# Good: Check token expiration before use
-from datetime import datetime, timezone
-
-def is_token_expired(expiry_str):
-    expiry = datetime.fromisoformat(expiry_str.replace('Z', '+00:00'))
-    return datetime.now(timezone.utc) >= expiry
-
-if not client.session_token or is_token_expired(client.token_expiry):
-    client.authenticate(username, password)
-
-# Now use the token
-result = client.call_tool("query_database", {...})
-```
-
 
 ## User Account Management Syntax
 

@@ -250,35 +250,6 @@ export PGEDGE_DB_LOG_LEVEL="trace"   # Very detailed: full queries, row counts, 
 [DATABASE] [INFO] Query succeeded: query=SELECT * FROM users WHERE id = $1, row_count=1, duration=5ms
 ```
 
-### Embedding Generation Logging
-
-To debug embedding API calls and rate limits, enable structured logging:
-
-```bash
-# Set log level
-export PGEDGE_LLM_LOG_LEVEL="info"    # Basic info: API calls, errors, token usage
-export PGEDGE_LLM_LOG_LEVEL="debug"   # Detailed: text length, dimensions, timing, models
-export PGEDGE_LLM_LOG_LEVEL="trace"   # Very detailed: full request/response details
-
-# Run the server
-./bin/pgedge-postgres-mcp
-```
-
-**Log Levels**:
-
-- `info` (recommended): Logs API calls with success/failure, timing, dimensions, token usage, and rate limit errors
-- `debug`: Adds text length, API URLs, and provider initialization
-- `trace`: Adds request text previews and full response details
-
-**Example Output (info level)**:
-
-```
-[LLM] [INFO] Provider initialized: provider=ollama, model=nomic-embed-text, base_url=http://localhost:11434
-[LLM] [INFO] API call succeeded: provider=ollama, model=nomic-embed-text, text_length=245, dimensions=768, duration=156ms
-[LLM] [INFO] LLM call succeeded: provider=anthropic, model=claude-3-5-sonnet-20241022, operation=chat, input_tokens=100, output_tokens=50, total_tokens=150, duration=1.2s
-[LLM] [INFO] RATE LIMIT ERROR: provider=voyage, model=voyage-3-lite, status_code=429, response={"error":...}
-```
-
 ### Creating a Configuration File
 
 ```bash

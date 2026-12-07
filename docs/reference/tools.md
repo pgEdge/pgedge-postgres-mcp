@@ -228,12 +228,6 @@ embedding:
   openai_api_key: ""  # Set via OPENAI_API_KEY environment variable
 ```
 
-Additionally, you can enable logging to debug embedding API calls.
-
-```bash
-export PGEDGE_LLM_LOG_LEVEL="info"  # or "debug" or "trace"
-```
-
 **Parameters**
 
 | Name | Required | Description |
@@ -646,10 +640,9 @@ See [Read-Only Mode](../guide/security.md#read-only-protection) for the
 layers in full, and [Database Roles](../guide/security_mgmt.md#database-roles)
 for the recommended role setup.
 
-When `allow_writes` is enabled for a database connection and the
-query is a write operation, the CLI and Web UI prompt for user
-confirmation before executing the query. Declining the confirmation
-prevents execution and instructs the LLM not to retry. See the
+When `allow_writes` is enabled for a database connection, the server
+runs a write query without asking for confirmation; any confirmation
+comes from the MCP client. See the
 [Security Guide](../guide/security.md#write-query-confirmation)
 for details on confirmation behavior.
 

@@ -1,6 +1,7 @@
 # Development Guide
 
-This guide covers building, testing, and developing the pgEdge Natural Language Agent and Chat Client.
+This guide covers building, testing, and developing the pgEdge Postgres MCP
+Server.
 
 ## Prerequisites
 
@@ -17,32 +18,17 @@ go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
 
 ### Quick Start
 
-Build both server and client:
+In the following example, the `make build` command builds the server:
 
 ```bash
 make build
 ```
 
-This creates:
-- `bin/pgedge-postgres-mcp` - MCP server
-- `bin/pgedge-nla-cli` - Go chat client
-
-### Building Individual Components
-
-Build only the server:
+The command creates the `bin/pgedge-postgres-mcp` binary. The `make server`
+target is an alias; the following command builds the binary without Make:
 
 ```bash
-make server
-# or
 go build -o bin/pgedge-postgres-mcp ./cmd/pgedge-pg-mcp-svr
-```
-
-Build only the client:
-
-```bash
-make client
-# or
-go build -o bin/pgedge-nla-cli ./cmd/pgedge-pg-mcp-cli
 ```
 
 ### Building for Multiple Platforms
@@ -64,63 +50,30 @@ make build-windows  # Windows (amd64)
 ### Clean Build Artifacts
 
 ```bash
-make clean          # Clean both server and client
-make clean-server   # Clean server only
-make clean-client   # Clean client only
+make clean          # Remove the server binaries
 ```
 
 ## Testing
 
 ### Running All Tests
 
-Run both server and client tests:
+In the following example, the `make test` command runs the unit tests for
+every package under `cmd` and `internal`:
 
 ```bash
 make test
-```
-
-### Running Specific Tests
-
-Run server tests only:
-
-```bash
-make test-server
 # or
-go test -v ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/crypto/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./cmd/pgedge-pg-mcp-svr/...
-```
-
-Run client tests only:
-
-```bash
-make test-client
-# or
-go test -v ./internal/chat/... ./cmd/pgedge-pg-mcp-cli/...
+go test -v ./cmd/... ./internal/...
 ```
 
 ### Test Coverage
 
-Check test coverage for server:
+The following commands report coverage and generate an HTML report:
 
 ```bash
-go test -cover ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/crypto/... ./internal/database/... ./internal/resources/... ./internal/tools/...
-```
-
-Check test coverage for client:
-
-```bash
-go test -cover ./internal/chat/...
-```
-
-Generate detailed coverage report:
-
-```bash
-# For server
-go test -coverprofile=coverage-server.out ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/crypto/... ./internal/database/... ./internal/resources/... ./internal/tools/...
-go tool cover -html=coverage-server.out
-
-# For client
-go test -coverprofile=coverage-client.out ./internal/chat/...
-go tool cover -html=coverage-client.out
+go test -cover ./cmd/... ./internal/...
+go test -coverprofile=coverage.out ./cmd/... ./internal/...
+go tool cover -html=coverage.out
 ```
 
 ### Integration Tests
@@ -139,7 +92,7 @@ docker run -d --name postgres-test \
 export TEST_PGEDGE_POSTGRES_CONNECTION_STRING="postgres://postgres:postgres@localhost:5432/testdb?sslmode=disable"
 
 # Run integration tests
-go test -v ./test/...
+make test-integration
 ```
 
 ## Code Quality
@@ -152,20 +105,11 @@ Lint all code:
 make lint
 ```
 
-Lint server code only:
+The `make lint` target runs `golangci-lint` over the `cmd`, `internal`, and
+`test` directories:
 
 ```bash
-make lint-server
-# or
-golangci-lint run ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/crypto/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./cmd/pgedge-pg-mcp-svr/...
-```
-
-Lint client code only:
-
-```bash
-make lint-client
-# or
-golangci-lint run ./internal/chat/... ./cmd/pgedge-pg-mcp-cli/...
+golangci-lint run ./cmd/... ./internal/... ./test/...
 ```
 
 ### Formatting
@@ -237,15 +181,13 @@ Edit the code in your preferred editor. The codebase follows standard Go project
     - `config/` - Configuration management
     - `database/` - PostgreSQL integration
     - `tools/` - MCP tool implementations
-    - `chat/` - Chat client implementation
+    - `oauth/` - OAuth authorisation server
 
 ### 3. Test Your Changes
 
 ```bash
-# Run relevant tests
-make test-server  # if you changed server code
-make test-client  # if you changed client code
-make test         # run all tests
+# Run the unit tests
+make test
 
 # Check test coverage
 go test -cover ./internal/...
@@ -268,8 +210,7 @@ make lint
 make build
 
 # Test the binary
-./bin/pgedge-postgres-mcp --version
-./bin/pgedge-nla-cli --version
+./bin/pgedge-postgres-mcp -help
 ```
 
 ## Package Management
@@ -324,21 +265,8 @@ export PGEDGE_DB_LOG_LEVEL="info"    # Basic info: connections, metadata loading
 export PGEDGE_DB_LOG_LEVEL="debug"   # Detailed: pool config, schema counts, query details
 export PGEDGE_DB_LOG_LEVEL="trace"   # Very detailed: full queries, row counts, timings
 
-# LLM/Embedding operation logging
-export PGEDGE_LLM_LOG_LEVEL="info"   # Basic info: API calls, errors, token usage
-export PGEDGE_LLM_LOG_LEVEL="debug"  # Detailed: text length, dimensions, timing, models
-export PGEDGE_LLM_LOG_LEVEL="trace"  # Very detailed: full request/response details
-
 # Run with logging enabled
 ./bin/pgedge-postgres-mcp
-```
-
-### Client Debugging
-
-The chat client outputs to stdout/stderr. Use verbose flags if available:
-
-```bash
-./bin/pgedge-nla-cli --help
 ```
 
 ### Using Delve Debugger
@@ -414,40 +342,28 @@ chore: update dependencies
 - **Integration Tests**: Test complete workflows
     - `test/*_test.go` - End-to-end integration tests
 
-### Client Tests
-
-- **Unit Tests**: [config_test.go](https://github.com/pgEdge/pgedge-postgres-mcp/blob/main/internal/chat/config_test.go) - Configuration loading and validation
-- **Integration Tests**: [client_integration_test.go](https://github.com/pgEdge/pgedge-postgres-mcp/blob/main/internal/chat/client_integration_test.go) - Client connection, LLM initialization, command handling, query processing
-- **UI Tests**: [ui_test.go](https://github.com/pgEdge/pgedge-postgres-mcp/blob/main/internal/chat/ui_test.go) - Color output, animations, prompts
-- **LLM Tests**: [llm_test.go](https://github.com/pgEdge/pgedge-postgres-mcp/blob/main/internal/chat/llm_test.go) - Anthropic and Ollama client functionality
-- **MCP Client Tests**: [mcp_client_test.go](https://github.com/pgEdge/pgedge-postgres-mcp/blob/main/internal/chat/mcp_client_test.go) - HTTP and stdio communication
-
-Current test coverage:
-- **Server**: Varies by package, see [Testing](testing.md) for details
-- **Client**: 48%+ with comprehensive coverage of critical paths
-
 ## Common Development Tasks
 
 ### Adding a New MCP Tool
 
 1. Create tool implementation in `internal/tools/`
-2. Register tool in `internal/tools/registry.go`
+2. Register tool in `internal/tools/context_aware_provider.go`
 3. Add tests in `internal/tools/*_test.go`
-4. Update documentation in `docs/tools.md`
+4. Update documentation in `docs/reference/tools.md`
 
 ### Adding a New MCP Resource
 
 1. Create resource implementation in `internal/resources/`
 2. Register resource in the server initialization
 3. Add tests
-4. Update documentation in `docs/resources.md`
+4. Update documentation in `docs/reference/resources.md`
 
 ### Modifying Authentication
 
 1. Update `internal/auth/` package
 2. Add/modify tests in `internal/auth/*_test.go`
-3. Update documentation in `docs/authentication.md`
-4. Consider security implications (see `docs/security.md`)
+3. Update documentation in `docs/guide/authentication.md`
+4. Consider security implications (see `docs/guide/security.md`)
 
 ## Troubleshooting Development Issues
 

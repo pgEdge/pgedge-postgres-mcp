@@ -31,7 +31,7 @@ project, providing:
 
 **What it covers:**
 
-- High-level architecture of MCP server and CLI client
+- High-level architecture of the MCP server
 - Component responsibilities and interactions
 - Core architectural patterns (connection pooling, configuration, error
   handling)

@@ -19,8 +19,7 @@ The MCP server follows these testing principles:
 ```
 /
 ├── cmd/
-│   ├── pgedge-pg-mcp-svr/           # MCP server entry point
-│   └── pgedge-pg-mcp-cli/           # CLI client entry point
+│   └── pgedge-pg-mcp-svr/           # MCP server entry point
 ├── internal/
 │   ├── mcp/
 │   │   ├── handler.go
@@ -312,26 +311,9 @@ func TestCreateUserIntegration(t *testing.T) {
         t.Fatalf("Initialize failed: %v", err)
     }
 
-    // Step 2: Authenticate (get token)
-    authReq := []byte(`{
-        "jsonrpc": "2.0",
-        "id": "2",
-        "method": "tools/call",
-        "params": {
-            "name": "authenticate_user",
-            "arguments": {
-                "username": "admin",
-                "password": "adminpass"
-            }
-        }
-    }`)
-    authResp, err := handler.HandleRequest(authReq, "")
-    if err != nil {
-        t.Fatalf("Authentication failed: %v", err)
-    }
-
-    // Extract token from response
-    token := extractTokenFromResponse(authResp)
+    // Step 2: Use an API token created with -add-token; the server has
+    // no login tool (authenticate_user was removed in 2.0)
+    token := testAPIToken
 
     // Step 3: Create user with token
     createReq := []byte(`{

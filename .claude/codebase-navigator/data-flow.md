@@ -7,8 +7,8 @@ system.
 
 ```
 ┌─────────────┐     ┌─────────────┐     ┌─────────────┐
-│   Client    │────▶│   Server    │────▶│  Database   │
-│   (React)   │◀────│   (MCP)     │◀────│ (PostgreSQL)│
+│ MCP client  │────▶│   Server    │────▶│  Database   │
+│ (external)  │◀────│   (MCP)     │◀────│ (PostgreSQL)│
 └─────────────┘     └─────────────┘     └─────────────┘
 ```
 
@@ -148,50 +148,6 @@ user_accounts
                                                      │
                                                      ▼
                                                connections
-```
-
-## Client State Flow (Planned)
-
-### React Component Hierarchy
-
-```
-App
- │
- ├── AuthProvider (context)
- │       │
- │       └── User state, tokens
- │
- ├── ConnectionProvider (context)
- │       │
- │       └── Active connections, selection
- │
- └── Pages
-         │
-         ├── Dashboard
-         │       └── Fetches: metrics, status
-         │
-         ├── Connections
-         │       └── Fetches: connection list, CRUD
-         │
-         └── Query
-                 └── Fetches: query execution, results
-```
-
-### API Call Pattern
-
-```typescript
-// Typical data flow in React component
-Component
-    │
-    ├── useEffect (mount)
-    │       │
-    │       └── Call API service
-    │               │
-    │               └── Fetch from server
-    │                       │
-    │                       └── Update state
-    │
-    └── Render with state
 ```
 
 ## Error Flow

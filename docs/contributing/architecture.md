@@ -1,420 +1,205 @@
 # Project Architecture
 
+The pgEdge Postgres MCP Server is a single Go program that exposes
+PostgreSQL to MCP clients. The project does not ship a client; an AI agent
+such as Claude Code or Claude Desktop connects to the server over `stdio`
+or HTTP.
+
 ## Directory Structure
+
+The repository follows the standard Go project layout. The following tree
+shows the main directories and packages:
 
 ```
 pgedge-postgres-mcp/
 ├── cmd/
-│   ├── pgedge-pg-mcp-svr/    # MCP server entry point
-│   │   └── main.go           # HTTP/stdio server, routes, handlers
-│   └── pgedge-pg-mcp-cli/    # Chat CLI client entry point
-│       └── main.go           # Interactive chat client
-│
+│   └── pgedge-pg-mcp-svr/    # Server entry point, user and token commands
 ├── internal/                 # Private application code
-│   ├── auth/                 # Authentication
-│   │   ├── token.go          # API token management
-│   │   └── middleware.go     # HTTP auth middleware
-│   │
-│   ├── chat/                 # Chat client implementation
-│   │   ├── client.go         # Main chat client logic
-│   │   ├── llm.go            # LLM client abstraction
-│   │   ├── mcp_client.go     # MCP JSON-RPC client
-│   │   └── commands.go       # Slash commands
-│   │
-│   ├── config/               # Configuration management
-│   │   └── config.go         # YAML config and env vars
-│   │
-│   ├── database/             # PostgreSQL integration
-│   │   ├── connection.go     # Per-session connection pools
-│   │   └── types.go          # Database-related types
-│   │
-│   ├── embedding/            # Embedding generation
-│   │   ├── anthropic.go      # Voyage embeddings
-│   │   ├── openai.go         # OpenAI embeddings
-│   │   └── ollama.go         # Ollama embeddings
-│   │
-│   ├── llmproxy/             # LLM proxy for web client
-│   │   └── proxy.go          # Provider/model/chat endpoints
-│   │
-│   ├── mcp/                  # MCP protocol implementation
-│   │   ├── types.go          # MCP protocol types
-│   │   └── server.go         # JSON-RPC handler
-│   │
-│   ├── tools/                # MCP tool implementations
-│   │   ├── registry.go       # Tool registration
-│   │   ├── query_*.go        # Database query tools
-│   │   ├── schema_*.go       # Schema info tools
-│   │   └── auth_*.go         # Authentication tools
-│   │
-│   └── users/                # User management
-│       └── users.go          # User auth and sessions
-│
-├── web/                      # Web client (React)
-│   ├── src/
-│   │   ├── components/       # React components
-│   │   │   ├── ChatInterface.jsx
-│   │   │   ├── Login.jsx
-│   │   │   └── ...
-│   │   ├── contexts/         # React contexts
-│   │   │   └── AuthContext.jsx
-│   │   ├── lib/              # Client libraries
-│   │   │   └── mcp-client.js # JSON-RPC client
-│   │   └── App.jsx           # Main app component
-│   ├── package.json
-│   └── vite.config.js        # Vite configuration
-│
-├── docker/                   # Docker configuration
-│   ├── Dockerfile.server     # MCP server container
-│   ├── Dockerfile.web        # Web client container
-│   ├── Dockerfile.cli        # CLI client container
-│   ├── docker-compose.yml    # Multi-container deployment
-│   ├── nginx.conf            # nginx proxy config
-│   └── init-server.sh        # Server init script
-│
+│   ├── auth/                 # API tokens, users, middleware, rate limiting
+│   ├── authdb/               # SQLite store (auth.db) for OAuth state
+│   ├── config/               # YAML configuration and environment variables
+│   ├── database/             # Connection pools and schema metadata
+│   ├── definitions/          # Custom prompt, resource, and tool definitions
+│   ├── httperror/            # JSON error responses
+│   ├── logging/              # Structured logging
+│   ├── mcp/                  # MCP protocol and HTTP and stdio transports
+│   ├── oauth/                # OAuth 2.0 authorisation server
+│   ├── prompts/              # Built-in MCP prompts
+│   ├── resources/            # Built-in MCP resources
+│   ├── search/               # BM25, chunking, and MMR for similarity search
+│   ├── sqltext/              # SQL text helpers
+│   ├── tools/                # Built-in and custom MCP tools
+│   ├── tracing/              # Request tracing
+│   └── tsv/                  # Tab-separated result formatting
+├── test/                     # Integration tests against a real server
+├── docker/                   # Container initialisation script
+├── examples/                 # Example configuration, Helm chart, installers
+├── pkg/                      # RPM and Debian packaging
 ├── docs/                     # Documentation
-│   ├── index.md              # Getting started
-│   ├── architecture.md       # This file
-│   ├── api-reference.md      # API endpoint documentation
-│   ├── llm-proxy.md          # LLM proxy guide
-│   ├── internal-architecture.md # Technical deep-dive
-│   └── ...                   # Other docs
-│
-├── bin/                      # Compiled binaries (gitignored)
+├── Dockerfile.server         # Server container image
+├── docker-compose.yml        # Local container deployment
 ├── go.mod                    # Go module definition
-├── Makefile                  # Build automation
-└── README.md                 # Quick start guide
+└── Makefile                  # Build, test, and lint targets
 ```
 
 ## System Overview
 
-The Natural Language Agent consists of three main components:
+The server runs in one of two transport modes. In `stdio` mode, an MCP
+client starts the server as a child process; in HTTP mode, clients send
+JSON-RPC requests to `/mcp/v1`.
 
-1. **MCP Server**: Go-based server providing MCP protocol, LLM proxy, and
-   database tools
-2. **Web Client**: React SPA with client-side agentic loop
-3. **CLI Client**: Go-based interactive command-line chat interface
-
-### Deployment Architecture
+The following diagram shows a typical HTTP deployment:
 
 ```
-┌─────────────┐
-│   Browser   │
-└──────┬──────┘
-       │ HTTP
-       ▼
-┌────────────────┐  nginx proxies   ┌────────────────┐
-│  web-client    │─────────────────▶│  mcp-server    │
-│  (nginx+React) │  /mcp/v1, /api   │  (Go binary)   │
-│  Port 8081     │                  │  Port 8080     │
-└────────────────┘                  └────────┬───────┘
-                                             │
-                    ┌────────────────────────┼────────────────┐
-                    │                        │                │
-                    ▼                        ▼                ▼
-              ┌──────────┐            ┌──────────┐     ┌──────────┐
-              │PostgreSQL│            │Anthropic │     │  Ollama  │
-              │          │            │ OpenAI   │     │(optional)│
-              └──────────┘            └──────────┘     └──────────┘
+┌──────────────────────┐
+│  MCP client          │
+│  (Claude Code, etc.) │
+└──────────┬───────────┘
+           │ JSON-RPC over HTTP (/mcp/v1)
+           ▼
+┌──────────────────────┐        ┌────────────────────────┐
+│  pgedge-postgres-mcp │───────▶│  Embedding provider    │
+│  Port 8080           │        │  (optional: Voyage AI, │
+└──────────┬───────────┘        │  OpenAI, Gemini,       │
+           │                    │  Ollama)               │
+           ▼                    └────────────────────────┘
+┌──────────────────────┐
+│  PostgreSQL          │
+└──────────────────────┘
 ```
+
+The MCP client supplies the language model. The server calls an embedding
+provider only for the `generate_embedding` and `similarity_search` tools and
+for knowledgebase search.
 
 ## Component Overview
 
-### cmd/pgedge-pg-mcp-svr (MCP Server)
+This section describes the purpose of each main package.
 
-- **Purpose**: Main MCP server providing tools, authentication, and LLM proxy
-- **Transport Modes**:
-    - stdio mode: For Claude Desktop integration
-    - HTTP mode: For web client, CLI client, and API access
+### cmd/pgedge-pg-mcp-svr
 
-- **Responsibilities**:
-    - Initialize database connection manager
-    - Initialize embedding providers
-    - Register MCP tools
-    - Serve JSON-RPC 2.0 protocol
-    - Provide LLM proxy endpoints for web client
-    - Handle user authentication and sessions
-
-### cmd/pgedge-pg-mcp-cli (CLI Client)
-
-- **Purpose**: Interactive command-line chat interface
-- **Features**:
-    - Client-side agentic loop
-    - Direct LLM integration (Anthropic, OpenAI, Ollama)
-    - Connects to MCP server via stdio or HTTP
-    - Slash commands (/help, /models, /tables, etc.)
-    - Conversation history management
-
-### web/ (Web Client)
-
-- **Purpose**: Browser-based React chat interface
-- **Architecture**: Single-page application (SPA) built with React and
-  Material-UI
-- **Communication**:
-    - JSON-RPC 2.0 to MCP server for tools (`/mcp/v1`)
-    - REST API to MCP server for LLM proxy (`/api/llm/*`)
-    - REST API for user info and logout (`/api/user/info`,
-      `/api/user/logout`)
-
-- **Features**:
-    - Client-side agentic loop (matches CLI architecture)
-    - Session-based authentication
-    - Theme switching (light/dark mode)
-    - Real-time tool execution display
-    - Conversation history in React state
-
-### internal/llmproxy (LLM Proxy)
-
-- **Purpose**: Proxy LLM requests from web client to keep API keys secure
-- **Endpoints**:
-    - `GET /api/llm/providers` - List configured providers
-    - `GET /api/llm/models?provider=<name>` - List models for provider
-    - `POST /api/llm/chat` - Proxy chat requests to LLM
-
-- **Supported Providers**:
-    - Anthropic Claude (via Messages API)
-    - OpenAI GPT (via Chat Completions API)
-    - Ollama (local models via HTTP API)
-
-- **Benefits**:
-    - API keys never exposed to browser
-    - Centralized provider configuration
-    - Consistent authentication model
-
-### internal/chat (Chat Client Library)
-
-- **Purpose**: Shared chat client logic for CLI and web
-- **Key Components**:
-    - `LLMClient` interface: Abstraction over LLM providers
-    - `MCPClient`: JSON-RPC 2.0 client for MCP server
-    - Agentic loop implementation
-    - Message history management
-
-### internal/database
-
-- **Purpose**: PostgreSQL connection and metadata management
-- **Key Features**:
-    - Per-session connection pools (one pool per session token)
-    - Connection isolation between users
-    - Async metadata loading (schema, tables, columns)
-    - Thread-safe metadata access
-    - Automatic schema discovery from `pg_catalog`
-
-### internal/embedding
-
-- **Purpose**: Text embedding generation for semantic search
-- **Supported Providers**:
-    - Anthropic Voyage embeddings
-    - OpenAI embeddings
-    - Ollama local embeddings
+The entry point parses the command-line flags, loads the configuration,
+and starts the server. The same binary manages users and API tokens through
+the `-add-user`, `-add-token`, and related commands.
 
 ### internal/mcp
 
-- **Purpose**: Model Context Protocol (JSON-RPC 2.0) implementation
-- **Key Components**:
-    - JSON-RPC request/response handling
-    - Protocol version negotiation
-    - Method routing (`initialize`, `tools/list`, `tools/call`, etc.)
+The `mcp` package implements the JSON-RPC 2.0 protocol, protocol version
+negotiation, and method routing. The package provides both transports and
+assembles the HTTP middleware chain; see
+[Internal Architecture](internal-architecture.md) for details.
 
-- **Transport Support**:
-    - stdio (for Claude Desktop)
-    - HTTP (for web client, CLI, and API access)
+### internal/auth and internal/oauth
 
-### internal/tools
+The `auth` package validates API tokens and OAuth access tokens, manages
+user accounts, and applies rate limiting. The `oauth` package implements
+the OAuth 2.0 authorisation server, including the sign-in page, dynamic
+client registration, and token revocation. The `authdb` package stores OAuth
+state in the `auth.db` SQLite file.
 
-- **Purpose**: MCP tool implementations
-- **Available Tools**:
-    - `query_database`: Natural language database queries
-    - `list_tables`: List all database tables
-    - `describe_table`: Get table schema
-    - `execute_sql`: Execute raw SQL
-    - `search_tables_semantic`: Semantic search over tables
-    - `authenticate_user`: User login (returns session token)
-    - And more...
+### internal/database
 
-- **Features**:
-    - Extensible tool registry
-    - Consistent error handling
-    - Tool-specific database access
+The `database` package manages connection pools and loads schema metadata
+from `pg_catalog`. The `ClientManager` keeps a separate set of database
+clients for each token hash, so connections are never shared between tokens.
 
-### internal/users
+### internal/tools, internal/resources, and internal/prompts
 
-- **Purpose**: User authentication and session management
-- **Features**:
-    - Username/password authentication
-    - Session token generation and validation
-    - Token expiration management
-    - YAML-based user storage
+These packages implement the MCP tools, resources, and prompts. The
+`ContextAwareProvider` in `internal/tools` builds a tool registry for each
+database client; a tool appears in `tools/list` only when the
+`builtins.tools` configuration enables the tool.
 
-## Data Flow
+### Embedding Providers
 
-### Initialization Flow
+The server generates embeddings through the
+[pgedge-go-llm-lib](https://github.com/pgEdge/pgedge-go-llm-lib) library.
+The library supports Voyage AI, OpenAI, Gemini, and Ollama.
+
+## Request Flow
+
+The following outline shows how the server handles a tool call over HTTP:
+
 ```
-main()
-  ├─> Create database client
-  ├─> Create LLM client
-  ├─> Start background task:
-  │     ├─> Connect to database
-  │     └─> Load metadata
-  ├─> Create tool registry
-  ├─> Register tools
-  └─> Start MCP server
-```
-
-### Query Execution Flow
-```
-Client sends query request
+MCP client sends tools/call to /mcp/v1
   ↓
-MCP Server receives JSON-RPC
+Middleware: panic recovery, client IP, security headers,
+            Origin validation, authentication
   ↓
-Server routes to tools/call
+JSON-RPC handler routes the method
   ↓
-Registry executes tool
+Registry for the token's current database runs the tool
   ↓
-Tool handler:
-  ├─> Check metadata loaded
-  ├─> Generate schema context
-  ├─> Call LLM to convert NL→SQL
-  ├─> Execute SQL on database
-  └─> Format and return results
+Tool executes SQL in a read-only transaction (unless writes are allowed)
   ↓
-MCP Server sends JSON-RPC response
-  ↓
-Client receives results
+Server returns the JSON-RPC response
 ```
 
 ## Adding New Tools
 
-To add a new MCP tool:
+A new built-in tool needs an implementation and a registration. Follow
+these steps to add a tool:
 
-1. **Create tool file** in `internal/tools/`:
-   ```go
-   // internal/tools/my_new_tool.go
-   package tools
+1. Create a file in `internal/tools/` with a function that returns a
+   `Tool`. In the following example, the `MyNewTool` function defines a
+   tool with one string parameter:
 
-   import "pgedge-postgres-mcp/internal/mcp"
-
-   func MyNewTool(/* dependencies */) Tool {
-       return Tool{
-           Definition: mcp.Tool{
-               Name:        "my_new_tool",
-               Description: "Description of what the tool does",
-               InputSchema: mcp.InputSchema{
-                   Type: "object",
-                   Properties: map[string]interface{}{
-                       "param1": map[string]interface{}{
-                           "type":        "string",
-                           "description": "Parameter description",
-                       },
-                   },
-                   Required: []string{"param1"},
-               },
-           },
-           Handler: func(args map[string]interface{}) (mcp.ToolResponse, error) {
-               // Tool implementation
-               return mcp.ToolResponse{
-                   Content: []mcp.ContentItem{
-                       {Type: "text", Text: "Result"},
-                   },
-               }, nil
-           },
-       }
-   }
-   ```
-
-2. **Register tool** in `cmd/pgedge-pg-mcp-svr/main.go`:
-   ```go
-   registry.Register("my_new_tool", tools.MyNewTool(dbClient, llmClient))
-   ```
-
-3. **Rebuild**:
-   ```bash
-   make build
-   ```
-
-## Adding Resources (Future)
-
-To add MCP resources support:
-
-1. Create `internal/resources/` package
-2. Define resource types and handlers
-3. Add resources capability to `mcp.Server`
-4. Register resources in main
-
-## Adding Prompts (Future)
-
-To add MCP prompts support:
-
-1. Create `internal/prompts/` package
-2. Define prompt templates and handlers
-3. Add prompts capability to `mcp.Server`
-4. Register prompts in main
-
-## Configuration
-
-### Environment Variables
-- `PGEDGE_POSTGRES_CONNECTION_STRING`: Database connection (required)
-- `ANTHROPIC_API_KEY`: Claude API key (required for queries)
-- `ANTHROPIC_MODEL`: Claude model ID (optional)
-
-### MCP Configuration
-Configure in Claude Desktop's MCP config file:
-```json
-{
-  "mcpServers": {
-    "pgedge": {
-      "command": "/path/to/bin/pgedge-postgres-mcp",
-      "env": {
-        "PGEDGE_POSTGRES_CONNECTION_STRING": "...",
-        "ANTHROPIC_API_KEY": "..."
-      }
+    ```go
+    func MyNewTool(dbClient *database.Client) Tool {
+        return Tool{
+            Definition: mcp.Tool{
+                Name:        "my_new_tool",
+                Annotations: readOnlyAnnotations(false),
+                Description: "Description of what the tool does",
+                InputSchema: mcp.InputSchema{
+                    Type: "object",
+                    Properties: map[string]interface{}{
+                        "param1": map[string]interface{}{
+                            "type":        "string",
+                            "description": "Parameter description",
+                        },
+                    },
+                    Required: []string{"param1"},
+                },
+            },
+            Handler: func(args map[string]interface{}) (mcp.ToolResponse, error) {
+                return mcp.NewToolSuccess("Result")
+            },
+        }
     }
-  }
-}
-```
+    ```
+
+2. Register the tool in `registerDatabaseTools` or
+   `registerStatelessTools` in `internal/tools/context_aware_provider.go`,
+   guarded by `IsToolEnabled`.
+
+3. Add a field to `ToolsConfig` and a case to `IsToolEnabled` in
+   `internal/config/config.go`, so that operators can disable the tool.
+
+4. Add unit tests, then run `make test` and `make lint`.
+
+5. Document the tool in [Tools](../reference/tools.md).
+
+Operators can also add tools without changing the code; see
+[Custom Definitions](../advanced/custom-definitions.md).
 
 ## Design Principles
 
-1. **Modularity**: Each package has a single, well-defined responsibility
-2. **Extensibility**: Easy to add new tools without modifying existing code
-3. **Thread Safety**: Concurrent access is properly synchronized
-4. **Async Init**: Server starts immediately; database loads in background
-5. **Standard Layout**: Follows Go project layout conventions
-6. **Type Safety**: Strong typing throughout the codebase
+The codebase follows these principles:
 
-## Testing Strategy
+- Each package has a single, well-defined responsibility.
+- Each token has its own database connections and current database.
+- The server enforces read-only transactions unless a database allows
+  writes.
+- The server connects to a database and loads the schema metadata when a
+  token first uses that database.
+- Shared state uses locks so that concurrent requests are safe.
 
-### Unit Tests
-```bash
-make test
-```
+## See Also
 
-### Manual Testing
-```bash
-# Set environment
-export PGEDGE_POSTGRES_CONNECTION_STRING="..."
-export ANTHROPIC_API_KEY="..."
+The following pages provide more detail:
 
-# Run server
-./bin/pgedge-postgres-mcp
-
-# Send test request
-echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}' | ./bin/pgedge-postgres-mcp
-```
-
-## Dependencies
-
-- **github.com/jackc/pgx/v5**: PostgreSQL driver
-- Standard library for HTTP, JSON, I/O
-
-## Future Enhancements
-
-1. **Resources**: Add support for database schema as MCP resources
-2. **Prompts**: Add prompt templates for common query patterns
-3. **Caching**: Cache schema metadata with invalidation
-4. **Metrics**: Add Prometheus metrics for monitoring
-5. **Config Files**: Support YAML/TOML configuration files
-6. **Multiple Databases**: Support multiple database connections
-7. **Query History**: Track and cache recent queries
-8. **Query Validation**: Validate SQL before execution
-9. **Rate Limiting**: Protect against excessive LLM API usage
-10. **Logging**: Structured logging with levels
+- [Internal Architecture](internal-architecture.md) describes the request
+  pipeline and connection management.
+- [Development](development.md) covers building and debugging the server.
+- [Testing](testing.md) explains how to run the test suites.

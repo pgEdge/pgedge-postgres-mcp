@@ -205,11 +205,11 @@ database; the tool does not accept a connection string inside the query.
 
 You can switch between configured databases in the following ways:
 
-- A user can select a database in the web client or the CLI; the
-  selection applies to all subsequent queries.
+- An API token can be bound to one database with `-token-database`;
+  queries made with that token always use that database.
 - An LLM can call `select_database_connection` when the
   `llm_connection_selection` option is enabled; the server enforces the
-  same access controls as for a user selection.
+  same access controls as for any other database access.
 
 See [Configuring Multiple Databases](multiple_db_config.md) for details
 of adding databases, access control, and runtime switching.

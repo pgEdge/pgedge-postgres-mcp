@@ -155,16 +155,16 @@ added in #288), alongside the bearer-token scheme in `internal/auth`.
 It is active when authentication is enabled, the `oauth` method is not
 disabled, and `http.auth.oauth.issuer` is set; see the
 [OAuth guide](../guide/auth_oauth.md). The OAuth changes in
-`2026-07-28` therefore apply to it, and to the CLI and web client,
-which both sign in through it. Most of them bind the client rather
-than the server. Their status is as follows:
+`2026-07-28` therefore apply to it. Most of them bind the client
+rather than the server, and the project no longer ships a client of
+its own (both bundled clients were removed in 2.0), so only the
+server-side requirements apply here. Their status is as follows:
 
 * **Issuer in the authorisation response (SEP-2468).** An
   authorisation server SHOULD include the RFC 9207 `iss` parameter in
   its authorisation response, and a client MUST check a present `iss`
   against the issuer it recorded before redeeming the code. This
-  server does not send `iss`, and neither the CLI nor the web client
-  checks it. See "Known gaps" below.
+  server does not send `iss`. See "Known gaps" below.
 * **Client ID Metadata Documents, and the deprecation of Dynamic
   Client Registration.** The spec deprecates RFC 7591 Dynamic Client
   Registration in favour of Client ID Metadata Documents, which both
@@ -180,21 +180,12 @@ than the server. Their status is as follows:
   `application_type` when it registers, because an OpenID Connect
   authorisation server defaults a missing one to `"web"` and may then
   reject native-style redirect URIs. This server is not an OpenID
-  Connect provider and ignores the field. The CLI and web client do
-  not send it. See "Known gaps" below.
+  Connect provider and ignores the field, so a client that omits it
+  is not rejected.
 * **Credentials bound to their authorisation server (SEP-2352).** A
   client MUST key persisted credentials by the issuer, and MUST NOT
-  reuse them with another authorisation server. The CLI refuses
-  metadata whose issuer does not have the origin of the server it was
-  pointed at, and keys its cached client ID and tokens by that
-  origin, so its credentials cannot follow a changed issuer to another
-  origin; see `validateMetadata` and `cacheKey` in
-  `internal/chat/oauth_client.go`. The key omits the issuer's path,
-  though, so the CLI meets this only in part. The web client also meets
-  it only in part: it caches its registered client ID with the issuer it came
-  from, and registers again when the issuer changes (see `ensureClient`
-  in `web/src/lib/oauth.js`), but it keeps its tokens under one fixed
-  key with no issuer. See "Known gaps" below.
+  reuse them with another authorisation server. This binds the
+  client alone; the server has nothing to do to meet it.
 
 ## Known gaps
 
@@ -209,8 +200,7 @@ here so nobody has to re-derive them:
   than the server, and this server always answers with
   `application/json`, since it implements no streaming method; it
   therefore does not inspect the header, and a request that omits it
-  is not rejected. The OpenAPI specification documents the header so
-  the contract stays discoverable. Enforcing it would only become
+  is not rejected. Enforcing it would only become
   meaningful alongside a streaming response.
 * **JSON-RPC batches under `2025-03-26`.** That revision requires an
   implementation to accept a JSON-RPC batch (an array of requests),
@@ -220,37 +210,16 @@ here so nobody has to re-derive them:
   `2025-03-26`.
 * **No `iss` in the OAuth authorisation response.** The authorisation
   server does not send the RFC 9207 `iss` parameter that SEP-2468 says
-  it SHOULD, and the CLI and web client do not check a present one, as
-  that SEP says they MUST. The CLI rejects metadata whose issuer or
-  endpoints are not on its server's origin, and the web client fetches
-  metadata and sends token traffic only to same-origin paths, so both
-  redeem codes only with this server's own authorisation server, which
-  never sends `iss`. Nothing is lost today; the check matters once a
-  client can be sent to a different authorisation server.
+  it SHOULD. A client that checks a present `iss` loses nothing
+  today, because the parameter is absent; the gap matters to a client
+  that is redirected between authorisation servers and relies on
+  `iss` to notice.
 * **No Client ID Metadata Documents.** The authorisation server
   cannot fetch a client's metadata document from a URL-formatted
   `client_id`, so it supports only the deprecated Dynamic Client
   Registration. Without static client configuration either, turning
   `allow_dynamic_registration` off leaves a client no way to obtain a
   client ID at all.
-* **No `application_type` from the CLI or web client.** Both register
-  without the `application_type` that SEP-837 requires. This server
-  ignores the field, so nothing fails today; an OpenID Connect
-  authorisation server would treat the CLI's loopback redirect URI as
-  a `"web"` client's and might reject it.
-* **Web client tokens not keyed by issuer.** SEP-2352 requires a
-  client to keep persisted credentials per authorisation server. The
-  web client keys only its client ID by issuer; its token session sits
-  under a single fixed `localStorage` key. Its token traffic only goes
-  to same-origin paths, but a proxy or deployment change behind that
-  origin could put a different authorisation server there, and the
-  stored refresh token would then be sent to it without any issuer
-  comparison.
-* **CLI credentials keyed by origin, not issuer.** `validateMetadata`
-  compares origins only, and `cacheKey` omits the issuer's path. If
-  the issuer moves from one path to another on the same origin, the
-  CLI reuses its cached client ID and sends its refresh token to the
-  new token endpoint, where SEP-2352 asks for fresh credentials.
 * **Optional additions in the newer legacy revisions.** Negotiating
   `2025-03-26`, `2025-06-18` or `2025-11-25` does not mean the server
   implements every optional feature those revisions add; for example,

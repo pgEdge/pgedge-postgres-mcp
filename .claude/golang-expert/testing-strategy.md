@@ -78,20 +78,18 @@ Test components working together with real dependencies.
 
 **Location:** Same directory with `_integration_test.go` suffix or `/tests/`
 
-**Example:** `/internal/chat/client_integration_test.go`
+**Example:** `/test/http_integration_test.go`
 
 **Pattern:**
 
 ```go
 //go:build integration
 
-package chat_test
+package example_test
 
 import (
     "context"
     "testing"
-
-    "pgedge-postgres-mcp/internal/chat"
 )
 
 func TestClientIntegration(t *testing.T) {

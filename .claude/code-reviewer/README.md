@@ -28,7 +28,6 @@ Code quality standards for the project:
 Frequently found issues during code review:
 
 - Go anti-patterns
-- React anti-patterns
 - Database query issues
 - Error handling problems
 
@@ -48,7 +47,6 @@ Checklists for different types of changes:
 For language-specific guidance, consult:
 
 - Go patterns: `/.claude/golang-expert/`
-- React patterns: `/.claude/react-expert/`
 - Testing patterns: `/.claude/testing-expert/`
 - Security review: `/.claude/security-auditor/`
 

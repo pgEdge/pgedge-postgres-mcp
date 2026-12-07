@@ -45,7 +45,6 @@ specify property values, grouped by section.
 | `http.auth.rate_limit_window_minutes` | N/A | `PGEDGE_AUTH_RATE_LIMIT_WINDOW_MINUTES` | Time window for rate limiting in minutes (default: 15) |
 | `http.auth.rate_limit_max_attempts` | N/A | `PGEDGE_AUTH_RATE_LIMIT_MAX_ATTEMPTS` | Max failed attempts per IP per window (default: 10) |
 | `http.auth.methods.api_tokens` | N/A | `PGEDGE_AUTH_METHOD_API_TOKENS` | Enable API token authentication as a method (default: true) |
-| `http.auth.methods.password_login` | N/A | `PGEDGE_AUTH_METHOD_PASSWORD_LOGIN` | Enable username/password authentication as a method (default: true) |
 | `http.auth.methods.oauth` | N/A | `PGEDGE_AUTH_METHOD_OAUTH` | Enable the OAuth authentication method (default: true) |
 | `http.auth.oauth.issuer` | N/A | `PGEDGE_AUTH_OAUTH_ISSUER` | Issuer URL that switches on the OAuth authorisation server; unset disables it |
 | `http.auth.oauth.access_token_lifetime` | N/A | N/A | Access token lifetime, e.g. `1h` (default: 1h) |
@@ -76,12 +75,11 @@ by the `Host` header, which the attacker controls just as freely.
 
 By default, no origins are configured, and the server accepts only
 loopback origins: `localhost`, `127.0.0.1` and `::1`, under either
-scheme and on any port. This suits local use, including the bundled web
-client, without any configuration.
+scheme and on any port. This suits local use without any configuration.
 
-A deployment that publishes the web client under a real hostname must
-name that origin, because the browser reports the address the user
-visited:
+A deployment that browsers reach under a real hostname, for example to
+complete an OAuth sign-in, must name that origin, because the browser
+reports the address the user visited:
 
 ```yaml
 http:
@@ -192,28 +190,6 @@ databases; see
 [Environment Variables](env_variable_config.md#multiple-database-configuration)
 for details.
 
-### LLM Proxy
-
-The LLM proxy is required for the web client in HTTP mode. The CLI
-client manages its own LLM connection and does not use these settings.
-
-| Configuration File Option | CLI Flag | Environment Variable | Description |
-|--------------------------|----------|---------------------|-------------|
-| `llm.enabled` | N/A | `PGEDGE_LLM_ENABLED` | Enable LLM proxy for web clients (default: false) |
-| `llm.provider` | N/A | `PGEDGE_LLM_PROVIDER` | LLM provider: "anthropic", "openai", "gemini", or "ollama" (default: "anthropic") |
-| `llm.model` | N/A | `PGEDGE_LLM_MODEL` | Model name (default: provider-specific) |
-| `llm.anthropic_api_key` | N/A | `PGEDGE_ANTHROPIC_API_KEY`, `ANTHROPIC_API_KEY` | Anthropic API key (prefer key file or env var) |
-| `llm.anthropic_api_key_file` | N/A | N/A | Path to file containing Anthropic API key |
-| `llm.anthropic_base_url` | N/A | `PGEDGE_ANTHROPIC_BASE_URL` | Custom Anthropic API base URL for proxies |
-| `llm.openai_api_key` | N/A | `PGEDGE_OPENAI_API_KEY`, `OPENAI_API_KEY` | OpenAI API key (prefer key file or env var) |
-| `llm.openai_api_key_file` | N/A | N/A | Path to file containing OpenAI API key |
-| `llm.openai_base_url` | N/A | `PGEDGE_OPENAI_BASE_URL` | Custom OpenAI API base URL for proxies |
-| `llm.gemini_api_key` | N/A | `PGEDGE_GEMINI_API_KEY`, `GEMINI_API_KEY` | Google Gemini API key (prefer key file or env var) |
-| `llm.gemini_api_key_file` | N/A | N/A | Path to file containing Gemini API key |
-| `llm.gemini_base_url` | N/A | `PGEDGE_GEMINI_BASE_URL` | Custom Gemini API base URL for proxies |
-| `llm.ollama_url` | N/A | `PGEDGE_OLLAMA_URL` | Ollama server URL (default: "http://localhost:11434") |
-| `llm.max_tokens` | N/A | `PGEDGE_LLM_MAX_TOKENS` | Maximum tokens for LLM response (default: 4096) |
-
 ### Embedding Generation
 
 | Configuration File Option | CLI Flag | Environment Variable | Description |
@@ -281,7 +257,7 @@ for details.
 | `trace_metadata_only` | `-trace-metadata-only` | `PGEDGE_TRACE_METADATA_ONLY` | Omit call parameters and results from trace entries, keeping only metadata (default: false) |
 | `secret_file` | N/A | `PGEDGE_SECRET_FILE` | Path to encryption secret file (auto-generated if not present) |
 | `custom_definitions_path` | N/A | `PGEDGE_CUSTOM_DEFINITIONS_PATH` | Path to custom prompts and resources definition file |
-| `data_dir` | N/A | `PGEDGE_DATA_DIR` | Data directory for conversation history and `auth.db`, which stores sessions and OAuth state; must be writable when HTTP authentication is enabled (default: `{binary_dir}/data`) |
+| `data_dir` | N/A | `PGEDGE_DATA_DIR` | Data directory for `auth.db`, which stores OAuth state; must be writable when OAuth is active (default: `{binary_dir}/data`) |
 
 
 ## Configuration Priority Examples

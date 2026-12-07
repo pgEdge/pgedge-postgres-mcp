@@ -81,34 +81,6 @@ This document maps features to their implementation locations in the codebase.
 | Connection info | `/internal/resources/` | Connection metadata |
 | Schema info | `/internal/resources/` | Database schema details |
 
-## Web Client Features (Planned)
-
-### Pages
-
-| Page | Location | Purpose |
-|------|----------|---------|
-| Dashboard | `/web/src/pages/` | Main overview |
-| Connections | `/web/src/pages/` | Connection management |
-| Query | `/web/src/pages/` | SQL query interface |
-| Settings | `/web/src/pages/` | User preferences |
-
-### Components
-
-| Component | Location | Purpose |
-|-----------|----------|---------|
-| Connection list | `/web/src/components/` | Display connections |
-| Query editor | `/web/src/components/` | SQL input |
-| Results table | `/web/src/components/` | Query results display |
-| Navigation | `/web/src/components/` | App navigation |
-
-### State Management
-
-| Store | Location | Purpose |
-|-------|----------|---------|
-| Auth state | `/web/src/contexts/` | User authentication |
-| Connection state | `/web/src/contexts/` | Active connections |
-| Query state | `/web/src/contexts/` | Query history and results |
-
 ## Configuration
 
 ### Server Configuration
@@ -119,9 +91,3 @@ This document maps features to their implementation locations in the codebase.
 | Listen address | Environment/config | HTTP server bind address |
 | Auth settings | Environment/config | Token expiration, etc. |
 
-### Client Configuration (Planned)
-
-| Setting | Location | Description |
-|---------|----------|-------------|
-| API URL | Environment/config | Server API endpoint |
-| Theme | `/web/src/theme/` | MUI theme settings |

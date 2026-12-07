@@ -54,9 +54,8 @@ Critical files and their purposes:
 
 ### Project Directories
 
-- `/cmd/` - Entry points (MCP server, CLI, KB builder)
+- `/cmd/` - The MCP server entry point (the project ships no client)
 - `/internal/` - Core packages (mcp, auth, database, tools, resources)
-- `/web/` - React web application (JavaScript/JSX)
 - `/tests/` - Integration tests
 - `/docs/` - Documentation
 
@@ -67,13 +66,6 @@ Critical files and their purposes:
 ```
 /.claude/mcp-expert/tools-catalog.md
 /internal/tools/
-```
-
-**Find React components:**
-
-```
-/web/src/components/
-/web/src/pages/
 ```
 
 **Find database operations:**
@@ -87,7 +79,6 @@ Critical files and their purposes:
 ```
 /internal/**/*_test.go
 /cmd/**/*_test.go
-/web/tests/
 /tests/integration/
 ```
 

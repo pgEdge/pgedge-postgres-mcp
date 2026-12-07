@@ -373,9 +373,7 @@ func setupTestEnvironment(t *testing.T) *testEnv {
     server, err := testutil.StartMCPServer(configPath, 18080)
     require.NoError(t, err, "Failed to start server")
 
-    // Create CLI client
-    cli, err := testutil.NewCLIClient("http://localhost:18080")
-    require.NoError(t, err, "Failed to create CLI")
+    // Send MCP requests over HTTP; see test/http_integration_test.go
 
     // Wait for startup
     time.Sleep(3 * time.Second)

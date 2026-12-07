@@ -1,19 +1,16 @@
 # Authentication Guide
 
-The MCP server includes built-in authentication with three
-methods: API tokens for machine-to-machine communication, user
-accounts for interactive password authentication, and OAuth for
-clients that sign in through a browser.
+The MCP server includes built-in authentication with two
+methods: API tokens for machine-to-machine communication, and OAuth
+for clients that sign in through a browser with a user account.
 
 - Use an [*API Token*](auth_token.md) for direct
   machine-to-machine access. Tokens are long-lived and
   easily managed by administrators.
-- Use a [*User Account*](auth_user.md) for interactive
-  applications; an account is session-based, and users can
-  manage own password access.
-- Use [*OAuth*](auth_oauth.md) for Claude Desktop, the Claude
-  mobile apps, and other clients that can open a browser to
-  sign in.
+- Use [*OAuth*](auth_oauth.md) for Claude Code, Claude
+  Desktop, the Claude mobile apps, and other clients that can
+  open a browser to sign in; users sign in with a
+  [*User Account*](auth_user.md).
 
 Each method can be enabled or disabled independently under
 `http.auth.methods`; see
@@ -21,8 +18,8 @@ Each method can be enabled or disabled independently under
 setting.
 
 - **API Tokens**: For machine-to-machine communication (direct HTTP/HTTPS access)
-- **User Accounts**: For interactive authentication with session tokens
-- **OAuth**: For clients that sign in through a browser-based login page
+- **OAuth**: For clients that sign in with a user account through a
+  browser-based login page
 - **Enabled by default** in HTTP/HTTPS mode
 - **SHA256/Bcrypt hashing** for secure credential storage
 - **Token expiration** with automatic cleanup
@@ -176,8 +173,8 @@ automatically reloads the credentials:
 - **No downtime**: Server continues running during reload
 - **Thread-safe**: Uses read-write locks to prevent race conditions
 - **Editor-friendly**: Handles file deletion/recreation during saves
-- **Session preservation**: Sessions of users whose accounts are unchanged
-  remain valid during reload
+- **Grant preservation**: OAuth grants of users whose accounts are
+  unchanged remain valid during reload
 - **Debouncing**: Batches rapid file changes to avoid excessive reloads
 
 The server watches the directory containing the auth files (not the files
@@ -191,7 +188,7 @@ During the reload process:
 3. Reload function executes with write lock
 4. New credentials loaded from disk
 5. Old credentials replaced atomically
-6. Active sessions preserved (for user files)
+6. OAuth grants of unchanged users preserved (for user files)
 7. Confirmation logged to server output
 
 **Thread Safety**
@@ -243,99 +240,24 @@ For implementation details, see:
 - [internal/auth/users.go](https://github.com/pgEdge/pgedge-postgres-mcp/blob/main/internal/auth/users.go) - User store reload
 
 
-## Authentication Flow
+## OAuth State and the auth.db File
 
-For an interactive application that uses password authentication, authentication follows a two-step process.  During authentication, the user authenticates, and is then assigned a token.  That token is used for secure authentication for the session:
+When OAuth is active, the server keeps its OAuth state in a SQLite
+database named `auth.db`, so that registered clients and issued tokens
+survive a restart. The file sits in the data directory; set the data
+directory with the `data_dir` configuration option or the
+`PGEDGE_DATA_DIR` environment variable. The default is the `data`
+directory next to the server binary.
 
-**Step 1: Authenticate the User with a Password**
-
-Call the `authenticate_user` tool (this tool is NOT advertised to the LLM and is only for direct client use):
-
-```bash
-curl -X POST http://localhost:8080/mcp/v1 \
-  -H "Content-Type: application/json" \
-  -d '{
-    "jsonrpc": "2.0",
-    "id": 1,
-    "method": "tools/call",
-    "params": {
-      "name": "authenticate_user",
-      "arguments": {
-        "username": "alice",
-        "password": "SecurePassword123!"
-      }
-    }
-  }'
-```
-
-**Response:**
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "result": {
-    "content": [
-      {
-        "type": "text",
-        "text": "{\"success\": true, \"session_token\": \"AQz9XfK...\", \"expires_at\": \"2024-11-15T09:30:00Z\", \"message\": \"Authentication successful\"}"
-      }
-    ]
-  }
-}
-```
-
-The returned token is:
-
-- valid for 24 hours from authentication
-- a Base64-encoded random 32-byte token
-- strongly random, cryptographically secure
-
-After 24 hours, the user is required to re-authenticate to get a new session token.
-A user may hold up to 10 sessions at once, for example on several devices.
-
-**Step 2: Use a Session Token to Authenticate**
-
-Extract the `session_token` from the response and use it as a Bearer token for all subsequent requests:
-
-```bash
-curl -X POST http://localhost:8080/mcp/v1 \
-  -H "Authorization: Bearer AQz9XfK..." \
-  -H "Content-Type: application/json" \
-  -d '{
-    "jsonrpc": "2.0",
-    "id": 2,
-    "method": "tools/call",
-    "params": {
-      "name": "query_database",
-      "arguments": {
-        "query": "Show me all users"
-      }
-    }
-  }'
-```
-
-
-## Persistent Sessions and the auth.db File
-
-Password-login sessions survive a server restart. The server stores them
-in a SQLite database named `auth.db`, which sits in the data directory
-beside `conversations.db`. Set the data directory with the `data_dir`
-configuration option or the `PGEDGE_DATA_DIR` environment variable; the
-default is the `data` directory next to the server binary.
-
-When HTTP authentication is enabled, the server needs a writable data
-directory, even if you use only API tokens. Without one, the server
-cannot create `auth.db` and refuses to start.
+The server opens `auth.db` only when OAuth is active; a server that uses
+only API tokens does not need a writable data directory.
 
 The following points describe how the server manages `auth.db`:
 
 - The server creates the file on first start, with mode `0600`.
-- The file holds only the hashes of session tokens, never the tokens.
-- The server opens the file when HTTP and authentication are both enabled.
 - The server refuses to start if it cannot open or create the file.
 - Deleting the file, with its `auth.db-wal` and `auth.db-shm` files, whilst
-  the server is stopped signs every user out.
+  the server is stopped signs every OAuth user out.
 - Two servers must never share one data directory; this is unsupported.
 - A second server on the same data directory refuses to start.
 
@@ -352,36 +274,29 @@ If the server cannot open `auth.db`, it exits with an error naming the
 file, in the form `ERROR: Failed to open auth database <path>: <reason>`.
 Check that the data directory exists and that the server can write to it.
 
-Each user may hold up to 10 sessions at once, and each lasts 24 hours.
-When a user logs in an eleventh time, the server ends the oldest session.
-The server also ends all of a user's sessions in the following cases:
+The server ends a user's OAuth grants in the following cases:
 
 - An administrator disables the user.
-- An administrator deletes the user.
-- The user is locked out after too many failed login attempts.
+- An administrator deletes the user, including deleting and re-adding
+  the user.
 - The user's password changes, whether by `-update-user` or by an edit to
   the users file.
 
-A password change also ends the user's OAuth grants, and so does deleting
-and re-adding a user. The server detects either change whilst it runs, or
-at the next start-up if the change was made whilst the server was stopped.
-
-The server deletes expired sessions every minute, and once at start-up.
+The server detects each change whilst it runs, or at the next start-up if
+the change was made whilst the server was stopped.
 
 !!! warning
-    The server permanently deletes the sessions and OAuth grants of any
-    user who is not present and enabled in the users file. It deletes
-    sessions at start-up and on each sweep, which runs every minute. It
-    deletes OAuth grants at start-up and whenever it reloads the users
-    file. If the users file is missing at start-up, or emptied whilst the
-    server runs, even temporarily (for example, because of a mis-mounted
-    volume), the server signs everyone out. Every user must then log in
-    again.
+    The server permanently deletes the OAuth grants of any user who is
+    not present and enabled in the users file. It does so at start-up and
+    whenever it reloads the users file. If the users file is missing at
+    start-up, or emptied whilst the server runs, even temporarily (for
+    example, because of a mis-mounted volume), the server signs everyone
+    out. Every user must then sign in again.
 
 When the server runs in a container, keep the data directory on a
-persistent volume. Otherwise, the sessions are lost when the container is
-replaced. The Helm chart keeps the data directory on its data volume; for
-details, see
+persistent volume. Otherwise, the OAuth state is lost when the container
+is replaced. The Helm chart keeps the data directory on its data volume;
+for details, see
 [Distributed Deployment](../advanced/distributed-deployment.md#helm-persistence-and-authdb).
 
 ## Authorization: Database Access Control
@@ -475,77 +390,6 @@ see the
 guide.
 
 
-## Client Implementation Example
-
-The following example demonstrates implementing authentication in a Python client.
-
-```python
-import requests
-import json
-
-class MCPUserClient:
-    def __init__(self, base_url):
-        self.base_url = base_url
-        self.session_token = None
-        self.token_expiry = None
-
-    def authenticate(self, username, password):
-        """Authenticate and get session token"""
-        response = requests.post(
-            f"{self.base_url}/mcp/v1",
-            json={
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "tools/call",
-                "params": {
-                    "name": "authenticate_user",
-                    "arguments": {
-                        "username": username,
-                        "password": password
-                    }
-                }
-            }
-        )
-
-        result = response.json()
-        if "result" in result:
-            auth_data = json.loads(result["result"]["content"][0]["text"])
-            self.session_token = auth_data["session_token"]
-            self.token_expiry = auth_data["expires_at"]
-            return True
-        return False
-
-    def call_tool(self, tool_name, arguments):
-        """Call a tool using the session token"""
-        if not self.session_token:
-            raise Exception("Not authenticated")
-
-        response = requests.post(
-            f"{self.base_url}/mcp/v1",
-            headers={
-                "Authorization": f"Bearer {self.session_token}",
-                "Content-Type": "application/json"
-            },
-            json={
-                "jsonrpc": "2.0",
-                "id": 2,
-                "method": "tools/call",
-                "params": {
-                    "name": tool_name,
-                    "arguments": arguments
-                }
-            }
-        )
-        return response.json()
-
-# Usage
-client = MCPUserClient("http://localhost:8080")
-if client.authenticate("alice", "SecurePassword123!"):
-    result = client.call_tool("query_database", {"query": "Show tables"})
-    print(result)
-```
-
-
 ## Token Lifecycle Management
 
 The MCP server manages tokens through creation, validation,
@@ -554,14 +398,12 @@ clients maintain uninterrupted access.
 
 ### Token Creation
 
-The server supports two methods for creating tokens:
+The server issues tokens in two ways:
 
-- The `-add-token` CLI command creates long-lived API
-  tokens for machine-to-machine access.
-- The `authenticate_user` tool creates session tokens
-  for interactive user authentication.
-- Session tokens remain valid for 24 hours after the
-  server creates them.
+- The `-add-token` command creates long-lived API tokens for
+  machine-to-machine access.
+- The OAuth endpoints issue access and refresh tokens to clients that
+  sign a user in.
 
 ### Token Validation
 
@@ -574,67 +416,12 @@ and expiration timestamp.
 - Invalid tokens also receive a `401 Unauthorized`
   response.
 
-### Detecting Token Expiration
+### Handling Token Expiration
 
-Clients can check token expiry before sending a request.
-This approach avoids unnecessary `401` responses from
-the server.
-
-In the following example, the `is_token_expired` function
-checks a token expiry timestamp against the current time:
-
-```python
-from datetime import datetime, timezone
-
-def is_token_expired(expiry_str):
-    """Check if a token has expired."""
-    expiry = datetime.fromisoformat(
-        expiry_str.replace("Z", "+00:00")
-    )
-    return datetime.now(timezone.utc) >= expiry
-
-# Check before making a request
-if is_token_expired(client.token_expiry):
-    client.authenticate(username, password)
-```
-
-### Automatic Re-Authentication
-
-Clients should handle expired tokens by catching `401`
-errors and re-authenticating automatically. This pattern
-ensures seamless recovery from token expiration.
-
-In the following example, the `call_with_retry` function
-re-authenticates when the server returns a `401` error:
-
-```python
-def call_with_retry(client, tool_name, arguments,
-                    username, password):
-    """Call a tool with automatic re-authentication."""
-    try:
-        return client.call_tool(tool_name, arguments)
-    except Exception as e:
-        if "401" in str(e) or "Unauthorized" in str(e):
-            client.authenticate(username, password)
-            return client.call_tool(
-                tool_name, arguments
-            )
-        raise
-```
-
-### Mid-Conversation Token Expiration
-
-A token can expire while a conversation is in progress.
-The server handles this situation gracefully without
-losing context.
-
-- The next request receives a `401` response from
-  the server.
-- The client should re-authenticate and retry the
-  failed request.
-- The server preserves previous conversation context
-  during re-authentication.
-- No data is lost during the re-authentication process.
+A client that receives a `401` response holds a token that has expired or
+been revoked. An OAuth client refreshes its access token or signs the
+user in again; MCP clients such as Claude Code do this for you. A client
+that uses an API token needs a new token from an administrator.
 
 ### Best Practices for Programmatic Clients
 
@@ -644,8 +431,7 @@ reliability practices for token management:
 - Never log tokens or include tokens in error messages.
 - Use environment variables to store credentials instead
   of hardcoding them.
-- Store session tokens in memory rather than writing
-  them to disk.
+- Store tokens in memory rather than writing them to disk.
 - Implement token rotation for long-lived background
   processes.
 - Check the token expiry before each request to avoid
@@ -663,7 +449,7 @@ For token administration commands, see the
 You can use the following command to update a user password:
 
 ```bash
-# Server running with active user sessions
+# Server running with active OAuth sign-ins
 
 # Update user password
 ./bin/pgedge-postgres-mcp -update-user \
@@ -671,11 +457,11 @@ You can use the following command to update a user password:
   -password "NewSecurePassword456!"
 
 # Server reloads user file
-# Alice's active sessions end
-# New password required for next login
+# Alice's OAuth grants end
+# New password required for next sign-in
 ```
 
-To perform a bulk update of session tokens, you can edit the token file directly:
+To perform a bulk update of API tokens, you can edit the token file directly:
 
 ```bash
 # Edit token file directly for bulk changes
@@ -707,9 +493,6 @@ is enabled:
 | Endpoint | Why it skips authentication |
 |----------|------------------------------|
 | `/health` | Load balancers and orchestrators need to probe liveness before they hold any credential. |
-| `/api/user/info` | The web client calls this to discover whether authentication is enabled at all, which it must do before it can know to ask for a token. |
-| `/api/user/logout` | A client ending its session may hold a token that has already expired, and the endpoint reveals nothing about the token it receives. |
-| `/api/openapi.json` | The API specification is published for discoverability, so that a client can be written against it before credentials are issued. |
 | `/.well-known/oauth-authorization-server` | An OAuth client reads the authorisation server metadata before it holds a token. |
 | `/.well-known/oauth-protected-resource` | An OAuth client reads the protected resource metadata to find the authorisation server. |
 
@@ -735,37 +518,18 @@ The following paths skip bearer authentication:
 - `/oauth/static/logo`
 - `/oauth/static/favicon`
 
-When password login is enabled, an `authenticate_user` tool call to
-`/mcp/v1` also skips bearer authentication, since that call is how a
-client obtains a session token. Every other request to `/mcp/v1` still
-requires a token.
+Every request to `/mcp/v1` requires a token.
 
-In the following example, each of the first four endpoints responds
-without a token.
+In the following example, the `/health` endpoint responds without a
+token:
 
 ```bash
-# No token required
 curl http://localhost:8080/health
-curl http://localhost:8080/api/user/info
-curl -X POST http://localhost:8080/api/user/logout
-curl http://localhost:8080/api/openapi.json
 ```
 
-The logout endpoint ends only the password-login session named by the
-bearer token in the `Authorization` header. It answers `204 No Content`
-whether or not the token was a live session, and `405 Method Not Allowed`
-for any method other than `POST`. It leaves API tokens and OAuth tokens
-alone. The web client calls it on logout as a best effort. The client
-clears its local token whether or not the request completes; if the
-request fails, the session stays valid on the server until it expires,
-which takes up to 24 hours.
-
 None of the endpoints in the table exposes database contents or accepts
-a query, so the data they return is limited to the server's own status,
-whether authentication is switched on, and the shape of the API. Treat
-the specification as public information when deciding what network to
-expose a server to; if that is not acceptable for your deployment,
-restrict these paths at the reverse proxy rather than in the server.
+a query; the data they return is limited to the server's own status and
+its OAuth metadata.
 
 
 ## To Disable Authentication (Development Only)

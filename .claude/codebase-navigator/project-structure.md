@@ -6,14 +6,12 @@ Server.
 ## Top-Level Layout
 
 ```
-pgedge-nla/
+pgedge-postgres-mcp/
 ├── .claude/              # Claude Code agent definitions and knowledge bases
 ├── .github/              # GitHub Actions workflows
 ├── cmd/                  # Entry points
-│   ├── pgedge-pg-mcp-svr/   # MCP server
-│   └── pgedge-pg-mcp-cli/   # CLI client
+│   └── pgedge-pg-mcp-svr/   # MCP server (the only command)
 ├── internal/             # Core packages (private)
-├── web/                  # React web application (JavaScript/JSX)
 ├── docs/                 # Project documentation
 ├── tests/                # Integration tests
 ├── CLAUDE.md             # Claude Code instructions
@@ -27,10 +25,8 @@ Each binary has its own subdirectory under cmd/.
 
 ```
 cmd/
-├── pgedge-pg-mcp-svr/
-│   └── main.go           # MCP server entry point
-└── pgedge-pg-mcp-cli/
-    └── main.go           # CLI client entry point
+└── pgedge-pg-mcp-svr/
+    └── main.go           # MCP server entry point
 ```
 
 ## Internal Packages (`/internal`)
@@ -56,32 +52,6 @@ internal/
 ├── prompts/              # MCP prompt implementations
 ├── config/               # Configuration loading
 └── *_test.go             # Unit tests (co-located)
-```
-
-## Web Client (`/web`)
-
-The React web application for user interaction (JavaScript/JSX).
-
-```
-web/
-├── src/
-│   ├── main.jsx          # Entry point
-│   ├── App.jsx           # Root component
-│   ├── components/       # React components
-│   │   ├── Header.jsx
-│   │   ├── ChatInterface.jsx
-│   │   ├── MessageList.jsx
-│   │   └── __tests__/    # Component tests
-│   ├── contexts/         # React contexts for state
-│   │   ├── AuthContext.jsx
-│   │   └── DatabaseContext.jsx
-│   ├── theme/            # MUI theme configuration
-│   │   └── pgedgeTheme.js
-│   └── utils/            # Utility functions
-├── public/               # Static assets
-├── package.json          # Dependencies
-├── vite.config.js        # Vite build configuration
-└── vitest.config.js      # Test configuration
 ```
 
 ## Tests Structure (`/tests`)
@@ -122,8 +92,6 @@ Key configuration files and their locations:
 |------|----------|---------|
 | `Makefile` | Root | Build, test, lint commands |
 | `go.mod` | Root | Go module dependencies |
-| `package.json` | `/web` | Node.js dependencies |
-| `vite.config.js` | `/web` | Vite build configuration |
 | `.golangci.yml` | Root | Linter configuration |
 
 ## Source Code Conventions

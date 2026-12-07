@@ -348,7 +348,8 @@ export PGEDGE_DATA_DIR=./data
 
 ### Backup Considerations
 
-The data directory contains user authentication and conversation history.
+The data directory contains the token and user files and, when OAuth is
+active, the `auth.db` database.
 Regular backups are recommended:
 
 ```bash

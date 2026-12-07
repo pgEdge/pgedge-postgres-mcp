@@ -41,8 +41,7 @@ Each prompt returns a `mcp.PromptResult` object, containing:
     access. When disabled:
 
         * it is not advertised to the LLM in the `prompts/list` response.
-        * the prompt dropdown in the web UI will not show it.
-        * attempts to use it via `/prompt` return an error.
+        * a `prompts/get` request for it returns a not found error.
 
     See [Enabling/Disabling Built-in Features](../guide/feature_config.md)
     for details.
@@ -61,16 +60,6 @@ follow these best practices when working with prompts:
 
 Prompts are designed to help manage token usage and avoid rate limit
 errors by enforcing the following behaviors.
-
-**Conversation History Compaction**
-
-Both the CLI and Web clients automatically compact conversation history
-before each LLM call:
-
-* The clients keep the first user message for context.
-* The clients keep the last 10 messages.
-* The clients prevent exponential token growth in multi-turn
-  conversations.
 
 **Prompt-Specific Token Guidance**
 
@@ -187,45 +176,51 @@ names often differ from the actual extension names.
 
 **Examples**
 
-The following examples demonstrate how to use the `design-schema` prompt
-from both the Web UI and CLI.
+The following examples show the `prompts/get` parameters that run the
+`design-schema` prompt.
 
-**Using design-schema from the Web UI**
-
-1. Click the brain icon next to the send button.
-2. Select `design-schema` from the dropdown.
-3. Enter your requirements description.
-4. Optionally select a use case (`oltp`, `olap`, `hybrid`,
-   `general`).
-5. Optionally set `full_featured` to `true` for comprehensive
-   schemas.
-6. Click `Execute Prompt`.
-
-**CLI Example - a schema for e-commerce**
+**Example - a schema for e-commerce**
 
 In the following example, the prompt designs a schema for an
 e-commerce platform:
 
-```bash
-/prompt design-schema requirements="E-commerce platform with products, orders, and customers"
+```json
+{
+    "name": "design-schema",
+    "arguments": {
+        "requirements": "E-commerce platform with products, orders, and customers"
+    }
+}
 ```
 
-**CLI Example - a schema for OLAP workloads**
+**Example - a schema for OLAP workloads**
 
 In the following example, the prompt designs a schema optimized for
 OLAP workloads:
 
-```bash
-/prompt design-schema requirements="Real-time analytics dashboard" use_case="olap"
+```json
+{
+    "name": "design-schema",
+    "arguments": {
+        "requirements": "Real-time analytics dashboard",
+        "use_case": "olap"
+    }
+}
 ```
 
-**CLI Example - a production-ready schema**
+**Example - a production-ready schema**
 
 In the following example, the prompt designs a comprehensive
 production-ready schema:
 
-```bash
-/prompt design-schema requirements="E-commerce platform" full_featured="true"
+```json
+{
+    "name": "design-schema",
+    "arguments": {
+        "requirements": "E-commerce platform",
+        "full_featured": "true"
+    }
+}
 ```
 
 ### diagnose-query-issue
@@ -274,29 +269,33 @@ For fastest diagnosis, the prompt prioritizes the following issues:
 
 **Examples**
 
-**Using diagnose-query-issue from the Web UI**
+The following examples show the `prompts/get` parameters that run the
+`diagnose-query-issue` prompt.
 
-1. Click the brain icon next to the send button.
-2. Select `diagnose-query-issue` from the dropdown.
-3. Optionally enter a description of the issue.
-4. Click `Execute Prompt`.
-
-**CLI Example - diagnosing a table not found error**
+**Example - diagnosing a table not found error**
 
 In the following example, the prompt diagnoses a `table not found`
 error:
 
-```bash
-/prompt diagnose-query-issue issue_description="table not found"
+```json
+{
+    "name": "diagnose-query-issue",
+    "arguments": {
+        "issue_description": "table not found"
+    }
+}
 ```
 
-**CLI Example - general diagnosis**
+**Example - general diagnosis**
 
 In the following example, the prompt performs a general diagnosis
 without a specific issue description:
 
-```bash
-/prompt diagnose-query-issue
+```json
+{
+    "name": "diagnose-query-issue",
+    "arguments": {}
+}
 ```
 
 ### explore-database
@@ -340,21 +339,18 @@ The workflow stops early if any of the following conditions occur:
 
 **Examples**
 
-The following examples demonstrate how to use the `explore-database`
-prompt from both the Web UI and CLI.
+The following examples show the `prompts/get` parameters that run the
+`explore-database` prompt.
 
-**Using explore-database from the Web UI**
-
-1. Click the brain icon next to the send button.
-2. Select `explore-database` from the dropdown.
-3. Click `Execute Prompt`.
-
-**CLI Example - exploring database structure**
+**Example - exploring database structure**
 
 In the following example, the prompt explores the database structure:
 
-```bash
-/prompt explore-database
+```json
+{
+    "name": "explore-database",
+    "arguments": {}
+}
 ```
 
 ### setup-semantic-search
@@ -400,121 +396,71 @@ avoid rate limit errors and instructs the LLM to:
 
 **Examples**
 
-The following examples demonstrate how to use the
-`setup-semantic-search` prompt from both the Web UI and CLI.
+The following examples show the `prompts/get` parameters that run the
+`setup-semantic-search` prompt.
 
-**Using setup-semantic-search from the Web UI**
-
-1. Click the brain icon (Psychology icon) next to the send button.
-2. Select `setup-semantic-search` from the dropdown.
-3. Enter your query text in the query_text field.
-4. Click `Execute Prompt`.
-
-**CLI Example - setting up semantic search**
+**Example - setting up semantic search**
 
 In the following example, the prompt sets up semantic search to find
 information about pgAgent:
 
-```bash
-/prompt setup-semantic-search query_text="What is pgAgent?"
+```json
+{
+    "name": "setup-semantic-search",
+    "arguments": {
+        "query_text": "What is pgAgent?"
+    }
+}
 ```
 
 
 ## Using Prompts
 
-The following sections explain how to execute prompts in different
-environments.
+An MCP client lists the available prompts with a `prompts/list` request,
+and runs a prompt with a `prompts/get` request. The server returns the
+prompt's messages; the client then sends those messages to its LLM.
 
-### CLI Client
+### Claude Code
 
-Prompts are executed using the `/prompt` slash command:
+Claude Code lists each MCP prompt as a slash command named after the
+server and the prompt; type `/` in a session to see them. See the
+[Claude Code MCP documentation](https://code.claude.com/docs/en/mcp)
+for details.
 
-**Syntax**
+In the following example, Claude Code runs the `explore-database`
+prompt from a server added under the name `pgedge`:
 
-In the following example, the syntax shows how to execute prompts with
-arguments:
-
-```bash
-/prompt <prompt-name> [arg1=value1] [arg2=value2] ...
+```text
+/mcp__pgedge__explore-database
 ```
 
-**Examples**
+Claude Code splits prompt arguments on whitespace, so each argument
+value must be a single word. For an argument that needs a longer
+value, such as `requirements` for `design-schema`, ask Claude to use
+the prompt and describe what you need in the same message.
 
-In the following examples, the commands demonstrate various prompt
-invocations:
+### Other MCP Clients
 
-```bash
-# Design a database schema
-/prompt design-schema requirements="User management with roles and permissions"
+Other clients offer prompts in their own way; see the documentation for
+your client.
 
-# Diagnose issue
-/prompt diagnose-query-issue issue_description="table not found"
-
-# Explore database
-/prompt explore-database
-
-# Setup semantic search
-/prompt setup-semantic-search query_text="What is PostgreSQL?"
-```
-
-**Quoted Arguments**
-
-Arguments with spaces must be quoted.
-
-In the following example, the query text is enclosed in double quotes:
+In the following example, a `prompts/get` request runs the
+`setup-semantic-search` prompt over HTTP:
 
 ```bash
-/prompt setup-semantic-search query_text="How does PostgreSQL handle transactions?"
+curl -X POST http://localhost:8080/mcp/v1 \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "prompts/get",
+    "params": {
+      "name": "setup-semantic-search",
+      "arguments": {"query_text": "What is pgAgent?"}
+    }
+  }'
 ```
-
-Both single and double quotes are supported.
-
-In the following example, the query text is enclosed in single quotes:
-
-```bash
-/prompt setup-semantic-search query_text='What is pgAgent?'
-```
-
-**List Available Prompts**
-
-In the following example, the command lists all available prompts with
-their descriptions and arguments:
-
-```bash
-/prompts
-```
-
-### Web UI Client
-
-The web interface provides a graphical way to execute prompts:
-
-**Access Prompts**
-
-1. Look for the brain icon (Psychology icon) in the input area,
-   between the save button and send button.
-2. The icon only appears if prompts are available from the server.
-
-**Execute a Prompt**
-
-1. Click the brain icon to open the prompt popover.
-2. Select a prompt from the dropdown menu.
-3. Read the prompt description.
-4. Fill in any required arguments.
-5. Optionally fill in optional arguments.
-6. Click "Execute Prompt".
-
-**Features**
-
-* **Validation**: Required arguments are validated before execution.
-* **Help Text**: Each argument shows its description as helper text.
-* **Auto-Reset**: Form resets after successful execution.
-* **Disabled During Execution**: Form is disabled while the prompt runs.
-
-**Visual Indicators**
-
-* Required arguments are marked with an asterisk (*).
-* Invalid required fields show an error message.
-* Execute button is disabled while running.
 
 
 ## Creating and Managing Custom Prompts

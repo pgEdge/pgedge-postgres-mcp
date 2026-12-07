@@ -82,23 +82,6 @@ Any tool that executes SQL queries:
 
 ## Medium Risk Areas
 
-### Client Input Handling (`/web/src/`) - Planned
-
-**Risk Level: MEDIUM**
-
-| Location | Security Concern |
-|----------|------------------|
-| Form components | XSS, input validation |
-| API services | CSRF, token handling |
-| Query editor | SQL display (not injection - server-side) |
-
-**Review checklist:**
-
-- [ ] No dangerouslySetInnerHTML with user data
-- [ ] API tokens stored securely
-- [ ] CSRF protection on mutations
-- [ ] Input sanitized before display
-
 ### Configuration (`/internal/config/`)
 
 **Risk Level: MEDIUM**

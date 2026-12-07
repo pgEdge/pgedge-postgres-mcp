@@ -9,6 +9,16 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Removed
+
+- The bundled clients are removed: the CLI client, the web client, the
+  LLM proxy, the conversation history API, the `authenticate_user` tool
+  and password login, and the demo and chat client examples. The server
+  now serves only `/mcp/v1`, `/health` and the OAuth endpoints; connect
+  any MCP client to it instead. See
+  [Upgrading to 2.0.0](guide/upgrading-2.0.md) for the removed
+  endpoints, configuration changes, and package and Helm upgrade steps.
+
 ## [1.2.0] - 2026-12-03
 
 ### Security

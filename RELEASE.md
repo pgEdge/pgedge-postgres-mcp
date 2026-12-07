@@ -6,7 +6,6 @@ Language Agent using GoReleaser.
 ## Prerequisites
 
 - Go 1.26.11 or higher
-- Node.js 20 or higher
 - GoReleaser installed (`go install github.com/goreleaser/goreleaser@latest`)
 - GitHub token with repo write permissions (for creating releases)
 
@@ -14,7 +13,7 @@ Language Agent using GoReleaser.
 
 Each release creates the following artifacts:
 
-### 1. Server Binaries (`pgedge-nla-server_*`)
+### 1. Server Binaries (`pgedge-postgres-mcp-server_*`)
 
 - Linux: amd64, arm64
 - macOS: amd64, arm64
@@ -26,30 +25,11 @@ Architecture-specific archives containing:
 - Documentation (README.md, LICENSE.md, docs/)
 - Example configuration files
 
-### 2. CLI Client Binaries (`pgedge-nla-cli_*`)
+As of 2.0.0, releases no longer include the `pgedge-nla-cli` and
+`pgedge-nla-web` archives; see
+[Upgrading to 2.0.0](docs/guide/upgrading-2.0.md).
 
-- Linux: amd64, arm64
-- macOS: amd64, arm64
-- Windows: amd64
-
-Architecture-specific archives containing:
-
-- `pgedge-nla-cli` binary
-- Documentation (README.md, LICENSE.md)
-- CLI client usage guide
-
-### 3. Web UI (`pgedge-nla-web_*_noarch`)
-
-Platform-independent archive containing:
-
-- Pre-built static web assets (from `web/dist/`)
-- Web UI documentation
-- License
-
-This is a `noarch` package as it contains only static HTML/CSS/JS
-files.
-
-### 4. KB Builder
+### 2. KB Builder
 
 The KB Builder is no longer released from this repository. It now lives
 in the standalone
@@ -68,27 +48,16 @@ Before creating a release, test the build process locally:
 
 This will:
 
-1. Build the Web UI
-2. Run all tests
-3. Create a snapshot build without publishing
-4. Generate all release artifacts in `dist/`
+1. Run all tests
+2. Create a snapshot build without publishing
+3. Generate all release artifacts in `dist/`
 
 Verify the generated archives:
 
 ```bash
 # Extract and test server binary
-tar -xzf dist/pgedge-nla-server_*_linux_x86_64.tar.gz
-cd pgedge-nla-server_*_linux_x86_64
+tar -xzf dist/pgedge-postgres-mcp-server_*_linux_x86_64.tar.gz
 ./pgedge-postgres-mcp --help
-
-# Extract and test CLI binary
-tar -xzf dist/pgedge-nla-cli_*_linux_x86_64.tar.gz
-cd pgedge-nla-cli_*_linux_x86_64
-./pgedge-nla-cli --help
-
-# Extract and verify web UI
-tar -xzf dist/pgedge-nla-web_*_noarch.tar.gz
-ls -la web/dist/
 ```
 
 ## Creating a Release
@@ -122,11 +91,9 @@ When you push a tag starting with `v`, the GitHub Actions workflow
 (`.github/workflows/release.yml`) will automatically:
 
 1. Check out the code
-2. Set up Go and Node.js
-3. Install dependencies
-4. Build the Web UI
-5. Run tests
-6. Execute GoReleaser to:
+2. Set up Go
+3. Run the Go unit tests
+4. Execute GoReleaser to:
    - Build binaries for all platforms
    - Create archives
    - Generate checksums
@@ -157,17 +124,16 @@ The `.github/workflows/release.yml` workflow:
 - **Permissions**: Writes to releases and packages
 - **Steps**:
   1. Checkout with full history
-  2. Set up Go 1.24
-  3. Set up Node.js 20
-  4. Build Web UI
-  5. Run tests
-  6. Execute GoReleaser
+  2. Set up Go
+  3. Run the Go unit tests
+  4. Execute GoReleaser with `.goreleaser-amd64.yaml` and
+     `.goreleaser-arm64.yaml`
 
 ### GoReleaser Configuration
 
-The `.goreleaser.yaml` configuration:
+The `.goreleaser-amd64.yaml` and `.goreleaser-arm64.yaml` configurations:
 
-- **Builds**: Two separate binaries (server, CLI)
+- **Builds**: The server binary
 - **Archives**: Platform-specific tarballs/zips
 - **Checksums**: SHA256 for all artifacts
 - **Changelog**: Auto-generated from conventional commits
@@ -190,7 +156,7 @@ feat: Add new similarity search feature
 fix: Resolve authentication token expiry issue
 sec: Update dependencies to address CVE-2024-xxxxx
 docs: Update deployment guide
-test: Add integration tests for CLI client
+test: Add integration tests for OAuth sign-in
 chore: Update CI/CD configuration
 ```
 
@@ -209,7 +175,6 @@ After a successful release:
 
 - Check GitHub Actions logs
 - Verify all tests pass locally
-- Ensure Web UI builds successfully
 
 ### GoReleaser Errors
 
@@ -223,8 +188,7 @@ goreleaser check
 
 ### Missing Artifacts
 
-- Verify `.goreleaser.yaml` includes all necessary files
-- Check that Web UI `dist/` directory exists
+- Verify the GoReleaser configurations include all necessary files
 - Ensure example configs are present
 
 ## Manual Release (Fallback)

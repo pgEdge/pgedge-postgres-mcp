@@ -21,9 +21,11 @@ Usage of bin/pgedge-postgres-mcp:
   -chain string
     	Path to TLS certificate chain file (optional)
   -config string
-    	Path to configuration file (default "/Users/dpage/git/pgedge-nla/bin/postgres-mcp.yaml")
+    	Path to configuration file (default "/usr/local/bin/postgres-mcp.yaml")
   -db-host string
     	Database host
+  -db-hosts string
+    	Comma-separated host:port pairs for multi-host connections (e.g., "host1:5432,host2:5433")
   -db-name string
     	Database name
   -db-password string
@@ -38,6 +40,8 @@ Usage of bin/pgedge-postgres-mcp:
     	Database SSL mode (disable, require, verify-ca, verify-full)
   -db-sslrootcert string
     	Path to the CA certificate file used to verify the server; only used when -db-sslmode is require, verify-ca, or verify-full
+  -db-target-session-attrs string
+    	Target session attributes for multi-host (e.g., "read-write", "any", "primary", "standby")
   -db-user string
     	Database user
   -debug
@@ -72,6 +76,10 @@ Usage of bin/pgedge-postgres-mcp:
     	Path to API token file
   -token-note string
     	Annotation for the new token (used with -add-token)
+  -trace-file string
+    	Path to trace output file (JSONL format)
+  -trace-metadata-only
+    	Omit parameters/results from trace entries, keeping only call metadata
   -update-user
     	Update an existing user
   -user-file string

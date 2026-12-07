@@ -8,9 +8,6 @@ codebase and their purposes.
 | File | Purpose |
 |------|---------|
 | `/cmd/pgedge-pg-mcp-svr/main.go` | MCP server entry point |
-| `/cmd/pgedge-pg-mcp-cli/main.go` | CLI client entry point |
-| `/web/src/main.jsx` | React application entry point |
-| `/web/src/App.jsx` | React root component |
 
 ## Configuration Files
 
@@ -20,7 +17,6 @@ codebase and their purposes.
 |------|---------|
 | `/Makefile` | Top-level build commands |
 | `/go.mod` | Go module dependencies |
-| `/web/package.json` | Client dependencies and scripts |
 | `/tests/Makefile` | Integration test commands |
 
 ### Linting & Quality
@@ -28,8 +24,6 @@ codebase and their purposes.
 | File | Purpose |
 |------|---------|
 | `/.golangci.yml` | Go linter configuration |
-| `/web/vite.config.js` | Vite build configuration |
-| `/web/vitest.config.js` | Test configuration |
 
 ## Database Schema
 
@@ -53,12 +47,6 @@ It contains:
 | `/internal/auth/sessions.go` | Session lifecycle management |
 | `/internal/auth/rbac.go` | Role-based access control |
 | `/internal/auth/middleware.go` | Auth HTTP middleware |
-
-### Client Auth
-
-| File | Purpose |
-|------|---------|
-| `/web/src/contexts/AuthContext.jsx` | Auth state management |
 
 ## MCP Protocol
 
@@ -86,33 +74,12 @@ It contains:
 |------|---------|
 | `/internal/config/config.go` | Configuration loading |
 
-## Web Client Components
-
-### Core Components
-
-| File | Purpose |
-|------|---------|
-| `/web/src/App.jsx` | Application root |
-| `/web/src/theme/pgedgeTheme.js` | MUI theme configuration |
-| `/web/src/components/Header.jsx` | Application header |
-| `/web/src/components/ChatInterface.jsx` | Chat interface |
-
-### Feature Components
-
-| File | Purpose |
-|------|---------|
-| `/web/src/components/MessageList.jsx` | Message display |
-| `/web/src/components/MessageInput.jsx` | Message input |
-| `/web/src/components/Login.jsx` | Login component |
-| `/web/src/contexts/DatabaseContext.jsx` | Database state |
-
 ## Test Utilities
 
 | File | Purpose |
 |------|---------|
 | `/tests/testutil/database.go` | Database test helpers |
 | `/tests/testutil/services.go` | Service management for tests |
-| `/tests/testutil/cli.go` | CLI execution helpers |
 | `/tests/testutil/config.go` | Test configuration |
 | `/tests/testutil/common.go` | Common test utilities |
 
@@ -123,9 +90,9 @@ It contains:
 | `/CLAUDE.md` | Claude Code instructions |
 | `/README.md` | Project overview |
 | `/docs/index.md` | Documentation entry point |
-| `/docs/quickstart/` | Getting started guides |
-| `/docs/configuration/` | Configuration reference |
-| `/docs/api/` | API documentation |
+| `/docs/guide/` | User guide, configuration, and upgrading |
+| `/docs/reference/` | Tool, resource, and error reference |
+| `/docs/developers/` | MCP protocol and API reference |
 
 ## CI/CD
 
@@ -146,12 +113,6 @@ It contains:
 
 1. `/internal/database/schema.go` - Add migration
 2. `/.claude/postgres-expert/schema-overview.md` - Update docs
-
-### Adding a New React Component
-
-1. `/web/src/components/` - Add component
-2. `/web/tests/` - Add tests
-3. `/.claude/react-expert/` - Update if new pattern
 
 ### Modifying Authentication
 
