@@ -28,9 +28,13 @@ const passwordLoginEnvVar = "PGEDGE_AUTH_METHOD_PASSWORD_LOGIN"
 // removedEnvVars lists the environment variables that the 2.0.0 server no
 // longer reads. Variables that the embedding providers still use
 // (PGEDGE_OPENAI_API_KEY, OPENAI_API_KEY, PGEDGE_GEMINI_API_KEY,
-// GEMINI_API_KEY and PGEDGE_OLLAMA_URL) are deliberately absent.
+// GEMINI_API_KEY and PGEDGE_OLLAMA_URL) are deliberately absent. So is
+// ANTHROPIC_API_KEY: like OPENAI_API_KEY, it is a provider's generic name
+// that other tools set too, and Claude Code usually has it in the
+// environment of every stdio server it launches, so warning about it
+// would only be noise. PGEDGE_ANTHROPIC_API_KEY is specific to this
+// server and stays.
 var removedEnvVars = []string{
-	"ANTHROPIC_API_KEY",
 	"PGEDGE_ANTHROPIC_API_KEY",
 	"PGEDGE_ANTHROPIC_BASE_URL",
 	"PGEDGE_GEMINI_BASE_URL",

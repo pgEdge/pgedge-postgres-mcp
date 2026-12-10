@@ -135,7 +135,7 @@ Make the following changes to the configuration file:
 
 The server no longer reads the following environment variables:
 
-- `ANTHROPIC_API_KEY` and `PGEDGE_ANTHROPIC_API_KEY`.
+- `PGEDGE_ANTHROPIC_API_KEY`.
 - `PGEDGE_ANTHROPIC_BASE_URL`, `PGEDGE_OPENAI_BASE_URL`, and
   `PGEDGE_GEMINI_BASE_URL`.
 - `PGEDGE_LLM_ENABLED`, `PGEDGE_LLM_PROVIDER`, and `PGEDGE_LLM_MODEL`.
@@ -146,6 +146,8 @@ The server no longer reads the following environment variables:
 The embedding providers still read `PGEDGE_OPENAI_API_KEY`,
 `OPENAI_API_KEY`, `PGEDGE_GEMINI_API_KEY`, `GEMINI_API_KEY`, and
 `PGEDGE_OLLAMA_URL`; keep those variables if you use the providers. The
+server ignores `ANTHROPIC_API_KEY` without a warning, since other tools,
+such as Claude Code, commonly set that variable. The
 Docker image still maps `PGEDGE_LLM_DB_SWITCHING` to the
 `builtins.tools.llm_connection_selection` setting.
 

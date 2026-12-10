@@ -75,8 +75,9 @@ func TestRemovedSettings(t *testing.T) {
 			env:  map[string]string{"PGEDGE_LLM_PROVIDER": ""},
 		},
 		{
-			name: "embedding variables still supported",
+			name: "embedding and generic provider variables do not warn",
 			env: map[string]string{
+				"ANTHROPIC_API_KEY":                "x",
 				"PGEDGE_OPENAI_EMBEDDING_BASE_URL": "x",
 				"PGEDGE_OPENAI_API_KEY":            "x",
 				"OPENAI_API_KEY":                   "x",
