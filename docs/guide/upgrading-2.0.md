@@ -107,9 +107,12 @@ server now opens `auth.db` only when OAuth is active.
 
 An existing configuration file normally continues to load, with a warning
 for each setting that no longer has any effect; you should still remove
-those settings. The one exception is a configuration that is left with no
-usable authentication method; see
+those settings. The one exception is a configuration that disables API
+tokens and is left with no usable authentication method; see
 [When the Server Refuses to Start](#when-the-server-refuses-to-start).
+A configuration that relied on password login but keeps API tokens
+enabled still starts; check the warnings, because the users in
+`users.json` cannot sign in until you configure OAuth.
 
 Make the following changes to the configuration file:
 
@@ -150,6 +153,8 @@ The server checks for:
   configuration file.
 - The server checks for each removed environment variable listed above
   that is set.
+- The server checks for users in `users.json` when OAuth is not active;
+  see [Users Without a Sign-in Method](#users-without-a-sign-in-method).
 
 In the following example, the server reports an `llm:` section and a
 removed environment variable:
@@ -162,6 +167,30 @@ WARNING: environment variable PGEDGE_LLM_PROVIDER is no longer supported as of 2
 A warning names the setting but never prints the value, so API keys do not
 appear in the log.
 
+### Users Without a Sign-in Method
+
+Password login was on by default in 1.x, so a typical 1.x configuration
+enables authentication, keeps users in `users.json`, and never mentions
+`password_login`. In 2.0.0, only OAuth signs users in from `users.json`.
+Without OAuth, the server starts but answers every request without a
+valid API token with HTTP status 401.
+
+The server cannot refuse to start in this case; API tokens are still
+enabled, and the server watches `tokens.json`, so you can add a token
+whilst the server runs. Instead, the server logs a warning when HTTP mode
+and authentication are enabled, `users.json` holds at least one user, and
+OAuth is not active.
+
+In the following example, the server reports two users that cannot sign
+in:
+
+```text
+WARNING: the user file holds 2 user(s), but password login was removed in 2.0.0 and users can now sign in only through OAuth, which is not active; configure http.auth.oauth or use API tokens, see https://docs.pgedge.com/pgedge-postgres-mcp-server/v2-0-0/guide/upgrading-2.0/
+```
+
+To resolve the warning, configure OAuth so the users can sign in, or
+create API tokens for your clients and remove the users.
+
 ## When the Server Refuses to Start
 
 The server refuses to start when authentication is enabled but no
@@ -169,9 +198,15 @@ remaining method can authenticate anyone. This happens when
 `http.auth.methods.api_tokens` is `false` and OAuth is not active, which
 needs `http.auth.methods.oauth` and an `http.auth.oauth.issuer`. Password
 login was on by default in 1.x, so a 1.x configuration that set
-`api_tokens: false` and relied on that default reaches this state, as does
-one that set `password_login` explicitly. The check applies only when
-`http.enabled` is true.
+`api_tokens: false` without configuring OAuth reaches this state, whether
+or not the configuration also set `password_login`. The check applies only
+when `http.enabled` is true.
+
+A configuration that leaves `api_tokens` enabled is not refused, even when
+the configuration set `password_login: true` and has no tokens yet. The
+server starts, logs the removed setting, and warns about any users that
+cannot sign in; see
+[Users Without a Sign-in Method](#users-without-a-sign-in-method).
 
 In the following example, the server stops with an error that names the
 removed method, whether or not the configuration mentions it:

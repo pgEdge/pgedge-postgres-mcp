@@ -107,3 +107,19 @@ func removedSettings(rawYAML []byte, getenv func(string) string) []string {
 	}
 	return warnings
 }
+
+// UnusedUsersWarning returns a warning when the user store holds accounts
+// that nothing can sign in with. In 1.x those users logged in through the
+// password_login method, which was on by default and so rarely appears in
+// a configuration; in 2.0.0 the user store serves only OAuth. Without the
+// warning, such a configuration starts cleanly and every request is
+// answered with 401. Refusing to start would be wrong, as API tokens may
+// still be added to the watched token file later. It returns "" when no
+// warning applies.
+func UnusedUsersWarning(a *AuthConfig, httpEnabled bool, userCount int) string {
+	if !httpEnabled || !a.Enabled || userCount == 0 || a.OAuthActive() {
+		return ""
+	}
+	return fmt.Sprintf("the user file holds %d user(s), but password login was removed in 2.0.0 and users can now sign in only through OAuth, which is not active; configure http.auth.oauth or use API tokens, see %s",
+		userCount, UpgradeGuideURL)
+}

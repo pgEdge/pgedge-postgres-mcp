@@ -518,6 +518,9 @@ func main() {
 			}
 			fmt.Fprintf(os.Stderr, "Loaded %d user(s) from %s\n", len(userStore.Users), userFilePathForTools)
 		}
+		if w := config.UnusedUsersWarning(&cfg.HTTP.Auth, cfg.HTTP.Enabled, len(userStore.Users)); w != "" {
+			fmt.Fprintf(os.Stderr, "WARNING: %s\n", w)
+		}
 
 		// Open the auth database, which holds OAuth state across restarts.
 		// Only the OAuth server and the password fingerprint check on its

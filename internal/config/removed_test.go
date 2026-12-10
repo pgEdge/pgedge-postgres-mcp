@@ -117,6 +117,45 @@ func TestRemovedSettings(t *testing.T) {
 	}
 }
 
+func TestUnusedUsersWarning(t *testing.T) {
+	t.Parallel()
+
+	off := false
+	tests := []struct {
+		name        string
+		httpEnabled bool
+		auth        AuthConfig
+		users       int
+		want        bool
+	}{
+		{name: "1.x password login config", httpEnabled: true, auth: AuthConfig{Enabled: true}, users: 2, want: true},
+		{name: "api tokens disabled", httpEnabled: true, auth: AuthConfig{Enabled: true, Methods: AuthMethodsConfig{APITokens: &off}}, users: 1, want: true},
+		{name: "no users", httpEnabled: true, auth: AuthConfig{Enabled: true}, users: 0},
+		{name: "stdio only", httpEnabled: false, auth: AuthConfig{Enabled: true}, users: 2},
+		{name: "auth disabled", httpEnabled: true, auth: AuthConfig{}, users: 2},
+		{name: "oauth active", httpEnabled: true, auth: AuthConfig{Enabled: true, OAuth: OAuthConfig{Issuer: "https://mcp.example.com"}}, users: 2},
+		{name: "oauth method off despite issuer", httpEnabled: true, auth: AuthConfig{Enabled: true, Methods: AuthMethodsConfig{OAuth: &off}, OAuth: OAuthConfig{Issuer: "https://mcp.example.com"}}, users: 2, want: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := UnusedUsersWarning(&tc.auth, tc.httpEnabled, tc.users)
+			if !tc.want {
+				if got != "" {
+					t.Errorf("want no warning, got %q", got)
+				}
+				return
+			}
+			for _, s := range []string{"password login", "2.0.0", "OAuth", UpgradeGuideURL} {
+				if !strings.Contains(got, s) {
+					t.Errorf("warning %q does not contain %q", got, s)
+				}
+			}
+		})
+	}
+}
+
 // writePasswordLoginConfig writes a config with auth enabled and the given
 // extra lines under http.auth.methods, returning its path.
 func writePasswordLoginConfig(t *testing.T, methods string) string {

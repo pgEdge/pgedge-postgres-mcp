@@ -18,6 +18,11 @@ and this project adheres to
   any MCP client to it instead. See
   [Upgrading to 2.0.0](guide/upgrading-2.0.md) for the removed
   endpoints, configuration changes, and package and Helm upgrade steps.
+- A server with authentication enabled and users in `users.json` now
+  logs a warning at startup when OAuth is not active; those users
+  signed in through password login in 1.x, which was on by default, and
+  without OAuth they can no longer sign in, so every request without an
+  API token fails with 401.
 
 ## [1.2.0] - 2026-12-03
 
