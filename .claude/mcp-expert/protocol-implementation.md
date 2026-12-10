@@ -84,12 +84,10 @@ type Error struct {
 
 ### 1. Request Reception
 
-The server accepts requests via two endpoints:
-
-- `/mcp` - One-off POST requests
-- `/sse` - Server-Sent Events for persistent connections
-
-Both endpoints extract the bearer token from the `Authorization` header:
+In HTTP mode the server accepts JSON-RPC requests only as `POST` to
+`/mcp/v1` (other methods get 405); `/health` answers health checks. In
+`stdio` mode requests arrive one per line on `stdin`. HTTP requests carry
+the bearer token in the `Authorization` header:
 
 ```
 Authorization: Bearer <token>
@@ -107,21 +105,14 @@ func (h *Handler) HandleRequest(data []byte, bearerToken string) (*Response, err
 
 ### 3. Authentication Check
 
-Authentication is **required** for all methods except:
-
-- `initialize`
-- `ping`
-
-The authentication flow:
-
-1. If `dbPool` is nil (unit test mode), skip authentication
-2. If bearer token is empty for protected methods, return error
-3. Call `validateToken()` to verify token against:
-    - `service_tokens` table
-    - `user_tokens` table
-    - `user_sessions` table
-4. Check token expiration
-5. Populate `UserInfo` struct with authentication status
+In HTTP mode with `http.auth.enabled`, `auth.AuthMiddleware` checks every
+request before it reaches the MCP handler, so no MCP method (not even
+`initialize`) is exempt. Only `/health`, the two `/.well-known` OAuth
+documents and, when OAuth is active, the `/oauth/*` endpoints skip it.
+The bearer token must be an API token or an OAuth access token; the
+session tokens issued by `authenticate_user` were removed in 2.0. See
+[authentication.md](authentication.md). `stdio` mode has no
+authentication.
 
 ### 4. Method Routing
 
@@ -191,63 +182,32 @@ The handler tracks initialization state via the `initialized` boolean field.
 
 ## Transport Mechanisms
 
-### HTTP POST (/mcp endpoint)
+### HTTP POST (/mcp/v1)
 
-1. Client sends JSON-RPC request as POST body
-2. Server processes request
-3. Server returns JSON-RPC response synchronously
+1. Client sends a JSON-RPC request as the POST body
+2. Server processes the request
+3. Server returns the JSON-RPC response synchronously
 
-### Server-Sent Events (/sse endpoint)
+There is no Server-Sent Events endpoint.
 
-1. Client establishes SSE connection
-2. Server sends connection acknowledgment:
-   ```
-   event: connected
-   data: {"status":"connected"}
-   ```
-3. Client sends JSON-RPC requests as lines in the request body
-4. Server sends responses as SSE messages:
-   ```
-   event: message
-   data: <JSON-RPC response>
-   ```
-5. Connection persists until client disconnects or context is canceled
+### stdio
+
+The server reads JSON-RPC requests from `stdin` and writes responses to
+`stdout`; logs go to `stderr`.
 
 ## Token Validation
 
-The `validateToken()` method performs multi-source authentication:
+`Validator.Validate` in `internal/auth/validator.go` checks the bearer
+token against the enabled methods in order:
 
-```go
-func (h *Handler) validateToken(token string) (*UserInfo, error)
-```
+1. **API token** - SHA-256 hash looked up in the token file's store;
+   expiry checked.
+2. **OAuth access token** - hash looked up by
+   `oauth.Server.ValidateAccessToken`; the user must still be active.
 
-**Token Sources (checked in order):**
-
-1. **Service Tokens** (`service_tokens` table)
-    - Hash token and compare against `token_hash`
-    - Check `expires_at` if set
-    - Return superuser status
-
-2. **User Tokens** (`user_tokens` table)
-    - Hash token and compare against `token_hash`
-    - Join with `user_accounts` to get username and superuser status
-    - Check `expires_at` if set
-
-3. **User Sessions** (`user_sessions` table)
-    - Direct token comparison (not hashed)
-    - Join with `user_accounts` to get superuser status
-    - Check `expires_at`
-    - Update `last_used_at` timestamp on successful validation
-
-**UserInfo Structure:**
-```go
-type UserInfo struct {
-    IsAuthenticated bool
-    IsSuperuser     bool
-    Username        string      // Empty for service tokens
-    IsServiceToken  bool
-}
-```
+The resulting `auth.Identity` (kind, token hash and, for OAuth, the
+username) goes into the request context, where `internal/auth/access.go`
+uses it to decide which databases the caller may use.
 
 ## Error Handling Best Practices
 
@@ -267,8 +227,8 @@ return NewErrorResponse(req.ID, InvalidParams,
 ## Security Considerations
 
 1. **Token transmission** - Always use HTTPS in production
-2. **Token storage** - Service and user tokens are hashed in database
-3. **Session tokens** - Stored unhashed but with expiration
+2. **Token storage** - API and OAuth tokens are stored only as hashes
+3. **No session tokens** - Password-login sessions were removed in 2.0
 4. **Input validation** - All request parameters are validated
 5. **SQL injection protection** - Uses parameterized queries via pgx
 6. **Authentication bypass** - Only `/health` and the OAuth discovery and

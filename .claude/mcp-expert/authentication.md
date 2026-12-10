@@ -1,560 +1,139 @@
-# MCP Authentication and Authorization
+# MCP Authentication and Authorisation
 
-This document describes the authentication and authorization mechanisms in the pgEdge Postgres MCP Server.
+This document describes how the pgEdge Postgres MCP Server authenticates
+HTTP requests and decides which databases a caller may use, as of 2.0.
 
 ## Overview
 
-The MCP server implements a comprehensive multi-tier authentication and authorization system:
+The server accepts two credential kinds as a bearer token on HTTP requests:
 
-1. **Token-based authentication** - Via bearer tokens
-2. **Multi-source token validation** - Service tokens, user tokens, and session tokens
-3. **Role-based access control (RBAC)** - Superusers vs. regular users
-4. **Group-based privileges** - Fine-grained access via group membership
-5. **Token scoping** - Additional restrictions on token capabilities
+1. **API tokens** - long-lived random tokens from the token file.
+2. **OAuth 2.0 access tokens** - issued by the server's own authorisation
+   server (`internal/oauth`) after a user signs in with a username and
+   password from the user file.
 
----
+Version 2.0 removed the `authenticate_user` tool, the `password_login`
+method and the session tokens it issued, together with the web and CLI
+clients and the REST `/api` endpoints that used them. There is no role,
+group or privilege system; access control is per database.
 
-## Authentication Flow
+`stdio` mode has no authentication: whoever launches the process has full
+access. Authentication applies to HTTP mode only, and only when
+`http.auth.enabled` is true.
 
-### 1. Token Transmission
+## Configuration
 
-All authenticated requests must include a bearer token in the Authorization header:
+```yaml
+http:
+    enabled: true
+    auth:
+        enabled: true
+        token_file: /etc/pgedge/postgres-mcp-tokens.yaml
+        user_file: /etc/pgedge/postgres-mcp-users.yaml
+        max_failed_attempts_before_lockout: 5
+        methods:
+            api_tokens: true     # default true
+            oauth: true          # default true, but needs an issuer
+        oauth:
+            issuer: https://mcp.example.com
+            allowed_redirect_uris:
+                - https://claude.ai/api/mcp/auth_callback
+                - http://127.0.0.1/callback
+                - http://localhost/callback
+```
+
+OAuth is active only when auth is enabled, `methods.oauth` is true and
+`oauth.issuer` is set (`AuthConfig.OAuthActive`). `validateAuthConfig` in
+`internal/config/config.go` refuses to start when auth is enabled in HTTP
+mode but neither method is usable. When the user file holds users but OAuth
+is not active, the server starts and logs a warning
+(`config.UnusedUsersWarning`), since those users cannot sign in.
+
+## Request Flow
 
 ```http
-POST /mcp HTTP/1.1
-Host: localhost:8080
-Authorization: Bearer <token-value>
+POST /mcp/v1 HTTP/1.1
+Host: mcp.example.com
+Authorization: Bearer <token>
 Content-Type: application/json
 
-{
-    "jsonrpc": "2.0",
-    "id": "1",
-    "method": "tools/call",
-    "params": {
-        "name": "create_user",
-        "arguments": { ... }
-    }
-}
+{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+ "params": {"name": "query_database", "arguments": {"query": "SELECT 1"}}}
 ```
 
-The server extracts the token using:
-
-```go
-func extractBearerToken(r *http.Request) string {
-    authHeader := r.Header.Get("Authorization")
-    if authHeader == "" {
-        return ""
-    }
-
-    const bearerPrefix = "Bearer "
-    if len(authHeader) > len(bearerPrefix) &&
-       authHeader[:len(bearerPrefix)] == bearerPrefix {
-        return authHeader[len(bearerPrefix):]
-    }
-
-    return ""
-}
-```
-
-### 2. Authentication Exemptions
-
-The following operations do **not** require authentication:
-
-- `initialize` - Protocol handshake
-- `ping` - Health check
-
-All other operations require a valid bearer token.
-
-### 3. Token Validation
-
-The `validateToken()` function checks tokens against three sources:
-
-```go
-func (h *Handler) validateToken(token string) (*UserInfo, error)
-```
-
-**Validation Sources (checked in order):**
-
-#### a. Service Tokens
-
-- Table: `service_tokens`
-- Token storage: Hashed via `usermgmt.HashPassword()`
-- Expiration: Optional `expires_at` timestamp
-- Identity: Token name (no specific user)
-- Privileges: Can have superuser status
-
-```go
-tokenHash := usermgmt.HashPassword(token)
-var expiresAt interface{}
-var isSuperuser bool
-err := h.dbPool.QueryRow(ctx, `
-    SELECT expires_at, is_superuser
-    FROM service_tokens
-    WHERE token_hash = $1
-`, tokenHash).Scan(&expiresAt, &isSuperuser)
-```
-
-#### b. User Tokens
-
-- Table: `user_tokens`
-- Token storage: Hashed via `usermgmt.HashPassword()`
-- Expiration: Optional `expires_at` timestamp
-- Identity: Associated with specific user account
-- Privileges: Inherits user's superuser status and group memberships
-
-```go
-var username string
-err = h.dbPool.QueryRow(ctx, `
-    SELECT ua.username, ut.expires_at, ua.is_superuser
-    FROM user_tokens ut
-    JOIN user_accounts ua ON ut.user_id = ua.id
-    WHERE ut.token_hash = $1
-`, tokenHash).Scan(&username, &expiresAt, &isSuperuser)
-```
-
-#### c. User Sessions
-
-- Table: `user_sessions`
-- Token storage: **Plaintext** (not hashed)
-- Expiration: Required `expires_at` timestamp (default 24 hours)
-- Identity: Associated with username
-- Privileges: Inherits user's superuser status and group memberships
-- Side effect: Updates `last_used_at` on successful validation
-
-```go
-err = h.dbPool.QueryRow(ctx, `
-    SELECT us.username, us.expires_at, ua.is_superuser
-    FROM user_sessions us
-    JOIN user_accounts ua ON us.username = ua.username
-    WHERE us.session_token = $1
-`, token).Scan(&username, &expiresAt, &isSuperuser)
-
-// Update last_used_at
-_, err = h.dbPool.Exec(ctx, `
-    UPDATE user_sessions
-    SET last_used_at = $1
-    WHERE session_token = $2
-`, time.Now(), token)
-```
-
-### 4. UserInfo Structure
-
-Successful validation returns a `UserInfo` struct:
-
-```go
-type UserInfo struct {
-    IsAuthenticated bool
-    IsSuperuser     bool
-    Username        string      // Empty for service tokens
-    IsServiceToken  bool
-}
-```
-
-This struct is stored in the handler for use by tool handlers:
-
-```go
-h.userInfo = userInfo
-```
-
----
-
-## Authorization Levels
-
-### Level 1: Unauthenticated
-
-**Allowed Operations:**
-- `initialize`
-- `ping`
-
-**Access:** Public
-
-### Level 2: Authenticated User
-
-**Allowed Operations:**
-- All resource reads
-- Self-service operations:
-    - `create_user_token` (own tokens only)
-    - `list_user_tokens` (own tokens only)
-    - `delete_user_token` (own tokens only)
-
-**Access:** Any valid bearer token
-
-### Level 3: Privileged User (via Groups)
-
-**Allowed Operations:**
-- Operations granted via group membership
-- Checked via `privileges.CanAccessMCPItem()`
-
-**Access:** Regular user + group membership with specific MCP privileges
-
-### Level 4: Superuser
-
-**Allowed Operations:**
-- All operations (bypasses all privilege checks)
-
-**Access:** User account or service token with `is_superuser = true`
-
----
-
-## Group-Based Privilege System
-
-### Privilege Architecture
-
-1. **MCP Privilege Identifiers** (`mcp_privilege_identifiers` table)
-    - Pre-registered at server startup via `privileges.SeedMCPPrivileges()`
-    - One entry per tool, resource, or prompt
-    - Includes identifier, item_type, and description
-
-2. **User Groups** (`user_groups` table)
-    - Named collections of users and nested groups
-    - Hierarchical (groups can contain groups)
-
-3. **Group Memberships** (`group_memberships` table)
-    - Links users or groups to parent groups
-    - Supports recursive resolution
-
-4. **Group MCP Privileges** (`group_mcp_privileges` table)
-    - Grants specific MCP privileges to groups
-    - All group members inherit the privilege
-
-### Privilege Resolution
-
-The `CanAccessMCPItem()` function determines if a user can access an MCP item:
-
-```go
-func CanAccessMCPItem(ctx context.Context, pool *pgxpool.Pool,
-    userID int, itemIdentifier string) (bool, error)
-```
-
-**Algorithm:**
-
-1. **Check if user is superuser**
-    - If yes, return `true` (superusers bypass all checks)
-
-2. **Verify privilege identifier exists**
-    - Look up identifier in `mcp_privilege_identifiers` table
-    - If not found, return `false` (deny by default)
-
-3. **Check if any groups have been granted the privilege**
-    - Count groups in `group_mcp_privileges` for this identifier
-    - If count is 0, return `false` (deny by default for security)
-
-4. **Get all groups the user belongs to**
-    - Use recursive CTE to resolve nested group memberships
-    - Returns array of group IDs
-
-5. **Check if user's groups have the privilege**
-    - Query if any of user's groups have been granted the privilege
-    - Return `true` if match found, `false` otherwise
-
-### Group Membership Resolution
-
-The `GetUserGroups()` function recursively resolves group membership:
-
-```sql
-WITH RECURSIVE user_groups_recursive AS (
-    -- Base case: direct group memberships for this user
-    SELECT parent_group_id as group_id
-    FROM group_memberships
-    WHERE member_user_id = $1
-
-    UNION
-
-    -- Recursive case: groups that contain groups we're already in
-    SELECT gm.parent_group_id
-    FROM group_memberships gm
-    INNER JOIN user_groups_recursive ugr ON gm.member_group_id = ugr.group_id
-)
-SELECT DISTINCT group_id
-FROM user_groups_recursive
-ORDER BY group_id;
-```
-
-This allows hierarchical group structures like:
-
-```
-Administrators Group
-├── DB Admins Group
-│   └── Alice (user)
-└── Bob (user)
-
-Operations Group
-├── DB Admins Group (nested)
-└── Charlie (user)
-```
-
-In this example:
-- Alice belongs to: DB Admins Group, Administrators Group, Operations Group
-- Bob belongs to: Administrators Group
-- Charlie belongs to: Operations Group
-
----
-
-## Authorization Patterns
-
-### Pattern 1: Superuser Only
-
-Used for highly privileged operations:
-
-```go
-func (h *Handler) handleSensitiveOperation(args map[string]interface{}) (interface{}, error) {
-    // Check authentication
-    if h.userInfo == nil || !h.userInfo.IsAuthenticated {
-        return nil, fmt.Errorf("authentication required")
-    }
-
-    // Require superuser
-    if !h.userInfo.IsSuperuser {
-        return nil, fmt.Errorf("permission denied: superuser privileges required")
-    }
-
-    // Execute operation
-    // ...
-}
-```
-
-**Used by:**
-- Token scope management tools (by default)
-
-### Pattern 2: Superuser or Privilege Check
-
-Most common pattern for administrative tools:
-
-```go
-func (h *Handler) handleAdminOperation(args map[string]interface{}) (interface{}, error) {
-    // Check authentication
-    if h.userInfo == nil || !h.userInfo.IsAuthenticated {
-        return nil, fmt.Errorf("permission denied: superuser privileges required")
-    }
-
-    // Superusers bypass all privilege checks
-    if !h.userInfo.IsSuperuser {
-        // If no database pool (test mode), require superuser
-        if h.dbPool == nil {
-            return nil, fmt.Errorf("permission denied: superuser privileges required")
-        }
-
-        // Service tokens must be superusers for this operation
-        if h.userInfo.IsServiceToken {
-            return nil, fmt.Errorf("permission denied: superuser privileges required")
-        }
-
-        // For non-superuser users, check privileges via group membership
-        ctx := context.Background()
-
-        // Get user ID from username
-        var userID int
-        err := h.dbPool.QueryRow(ctx,
-            "SELECT id FROM user_accounts WHERE username = $1",
-            h.userInfo.Username).Scan(&userID)
-        if err != nil {
-            return nil, fmt.Errorf("failed to get user ID: %w", err)
-        }
-
-        // Check if user has privilege
-        canAccess, err := privileges.CanAccessMCPItem(ctx, h.dbPool,
-            userID, "operation_name")
-        if err != nil {
-            return nil, fmt.Errorf("failed to check privileges: %w", err)
-        }
-        if !canAccess {
-            return nil, fmt.Errorf("permission denied: insufficient privileges")
-        }
-    }
-
-    // Execute operation
-    // ...
-}
-```
-
-**Used by:**
-- User management tools
-- Service token management tools
-- Group management tools
-- Privilege management tools
-
-### Pattern 3: Self-Service or Superuser
-
-Used for user-specific operations:
-
-```go
-func (h *Handler) handleSelfServiceOperation(args map[string]interface{}) (interface{}, error) {
-    // Check authentication
-    if h.userInfo == nil || !h.userInfo.IsAuthenticated {
-        return nil, fmt.Errorf("authentication required")
-    }
-
-    username, _ := args["username"].(string)
-
-    // Check authorization: users can only access their own data unless superuser
-    if h.userInfo.Username != username && !h.userInfo.IsSuperuser {
-        return nil, fmt.Errorf("permission denied: can only access your own data")
-    }
-
-    // Execute operation
-    // ...
-}
-```
-
-**Used by:**
-- User token management (create, list, delete)
-
----
-
-## Token Scoping (Advanced)
-
-Token scoping provides additional restrictions beyond user privileges.
-
-### Scope Types
-
-1. **Connection Scope** - Limit token to specific database connections
-2. **MCP Scope** - Limit token to specific MCP tools
-
-### Scope Tables
-
-- `user_token_connection_scope` - Connection restrictions for user tokens
-- `service_token_connection_scope` - Connection restrictions for service tokens
-- `user_token_mcp_scope` - MCP restrictions for user tokens
-- `service_token_mcp_scope` - MCP restrictions for service tokens
-
-### Scope Enforcement
-
-Scope enforcement must be implemented in the relevant handlers (future work):
-
-1. **For connection operations:**
-    - Check if token has connection scope defined
-    - If yes, verify requested connection is in scope
-    - If not in scope, deny access
-
-2. **For MCP tool calls:**
-    - Check if token has MCP scope defined
-    - If yes, verify requested tool is in scope
-    - If not in scope, deny access
-
-### Scope Management
-
-Scopes are managed via tools:
-
-- `set_token_connection_scope` - Define connection restrictions
-- `set_token_mcp_scope` - Define MCP restrictions
-- `get_token_scope` - View current restrictions
-- `clear_token_scope` - Remove all restrictions
-
-**Note:** Currently only superusers can manage token scopes.
-
----
-
-## Security Best Practices
-
-### Token Management
-
-1. **Service tokens** - Use for automation, not interactive use
-2. **User tokens** - Use for CLI/API access, set expiration
-3. **Session tokens** - Use for web UI, short lifetime (24 hours)
-
-### Token Storage
-
-1. **Service tokens** - Hashed with secure algorithm
-2. **User tokens** - Hashed with secure algorithm
-3. **Session tokens** - Stored plaintext but with mandatory expiration
-
-### Token Transmission
-
-1. **Always use HTTPS** in production
-2. **Never log token values** (log only hashes or IDs)
-3. **Use bearer token scheme** per HTTP spec
-4. **Implement rate limiting** to prevent brute force (future work)
-
-### Privilege Design
-
-1. **Default deny** - No privileges granted unless explicitly assigned
-2. **Least privilege** - Grant minimum necessary permissions
-3. **Group-based** - Use groups rather than individual user grants
-4. **Hierarchical** - Use nested groups for organizational structure
-5. **Audit trail** - Log privilege changes (future work)
-
-### Password Management
-
-1. **Hash all passwords** using bcrypt or similar
-2. **Support password expiry** for compliance
-3. **Enforce password complexity** (future work)
-4. **Prevent password reuse** (future work)
-
----
+1. `auth.AuthMiddleware` (`internal/auth/middleware.go`) lets public paths
+   through: `/health`, the two `/.well-known` OAuth documents, and the
+   `/oauth/*` endpoints when OAuth is active.
+2. Otherwise it parses `Authorization: Bearer <token>` (`ParseBearer`).
+3. `Validator.Validate` (`internal/auth/validator.go`) tries an API token
+   (SHA-256 hash lookup in the token store, expiry checked), then an
+   OAuth access token (`oauth.Server.ValidateAccessToken`).
+4. On failure the response is a JSON 401; when OAuth is enabled it carries
+   `WWW-Authenticate: Bearer resource_metadata="<issuer>/.well-known/oauth-protected-resource"`
+   so that MCP clients can discover the authorisation server.
+5. On success the identity (`IdentityAPIToken` or `IdentityOAuth`, the
+   token hash and, for OAuth, the username) is stored in the request
+   context.
+
+Authentication is per HTTP request; there is no MCP-level exemption for
+`initialize` or `ping`.
+
+## API Tokens
+
+- Managed with `-add-token`, `-remove-token` and `-list-tokens`.
+- Generated from 32 bytes of `crypto/rand`; stored only as a SHA-256 hash
+  with an optional expiry, an annotation and an optional bound database.
+- The token file is watched and reloaded on change, so tokens added whilst
+  the server runs work immediately.
+
+## OAuth
+
+- Discovery: `/.well-known/oauth-authorization-server` and
+  `/.well-known/oauth-protected-resource`.
+- Clients register dynamically at `/oauth/register`; there are no
+  statically configured clients. Every redirect URI must be on
+  `allowed_redirect_uris` at registration and again at each
+  `/oauth/authorize` request.
+- Authorisation code grant with mandatory PKCE `S256`, plus the device
+  grant (`/oauth/device`, `/oauth/device/verify`) for clients without a
+  browser. Refresh tokens rotate; a replayed code or refresh token revokes
+  the token family. `/oauth/revoke` revokes tokens.
+- The login form checks credentials against the user file (bcrypt), with
+  per-user lockout and per-IP rate limiting.
+- OAuth state persists in `auth.db` in `data_dir`, opened only when OAuth
+  is active. Changing, disabling or deleting a user revokes that user's
+  OAuth tokens, including changes made whilst the server was stopped.
+
+## Database Access
+
+`internal/auth/access.go` decides which configured databases a request may
+use:
+
+| Caller | Accessible databases |
+|--------|----------------------|
+| `stdio` mode or auth disabled | All |
+| API token bound to a database | That database only |
+| API token with no binding | All (defaults to the first) |
+| OAuth user | Databases whose `available_to_users` is empty or lists the user |
+
+Each token gets its own database connections
+(`internal/database/client_manager.go`), so callers never share a
+connection or its session state.
 
 ## Testing Authentication
 
-### Test Mode
+- Unit tests: `internal/auth/*_test.go` (tokens, users, validator,
+  middleware, rate limits, revocation) and `internal/oauth/*_test.go`
+  (registration, authorise, token, device, persistence).
+- Integration tests: `test/http_integration_test.go` starts the built
+  server with `-no-auth`; no integration test exercises authentication,
+  so auth coverage lives in the unit tests above.
 
-When `dbPool` is nil (unit tests), authentication is bypassed:
+## Common Errors
 
-```go
-requiresAuth := true
-if h.dbPool == nil {
-    // No database pool, skip authentication (unit test mode)
-    requiresAuth = false
-}
-```
-
-This allows testing tool logic without database dependencies.
-
-### Integration Tests
-
-Integration tests should:
-
-1. Create test users with known passwords
-2. Authenticate to obtain session tokens
-3. Use tokens in subsequent requests
-4. Test both authorized and unauthorized access
-5. Verify privilege enforcement
-6. Clean up test users and tokens
-
----
-
-## Common Authentication Errors
-
-### "Authentication required"
-
-**Cause:** No bearer token provided for protected endpoint
-
-**Solution:** Include `Authorization: Bearer <token>` header
-
-### "Authentication failed"
-
-**Cause:** Invalid or expired token
-
-**Solution:** Create a new API token with `-add-token`, or sign in
-through OAuth again
-
-### "Permission denied: superuser privileges required"
-
-**Cause:** Operation requires superuser, but user is not superuser
-
-**Solution:** Use a superuser account or service token
-
-### "Permission denied: insufficient privileges"
-
-**Cause:** User lacks required MCP privilege via group membership
-
-**Solution:** Grant privilege to user's group or make user a member of privileged group
-
-### "Password has expired"
-
-**Cause:** User account's password_expiry has passed
-
-**Solution:** Update user password (requires admin or self-service)
-
----
-
-## Future Enhancements
-
-1. **OAuth 2.0 support** - Integration with external identity providers
-2. **SAML support** - Enterprise SSO
-3. **Multi-factor authentication (MFA)** - Additional security layer
-4. **API key rotation** - Automatic token renewal
-5. **Session management UI** - View and revoke active sessions
-6. **Audit logging** - Track all authentication events
-7. **Rate limiting** - Prevent brute force attacks
-8. **IP allowlisting** - Restrict token usage by source IP
-9. **Token scope enforcement** - Implement scope checks in handlers
-10. **Resource-level authorization** - Control resource access per user/group
+| Response | Cause | Fix |
+|----------|-------|-----|
+| 401 `Missing Authorization header` | No bearer token | Send `Authorization: Bearer <token>` |
+| 401 `Invalid or unknown token` | Unknown, expired or revoked token | Create a token with `-add-token`, or sign in through OAuth again |
+| 400 `Invalid client or redirect URI` at `/oauth/authorize` | Unknown client, or redirect URI not registered or no longer allowed | Re-register the client; check `allowed_redirect_uris` |
+| Startup error `at least one authentication method must be enabled` | Auth on, API tokens off, OAuth not active | Enable `api_tokens` or configure OAuth |

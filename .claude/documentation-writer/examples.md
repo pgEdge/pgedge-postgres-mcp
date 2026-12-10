@@ -35,11 +35,10 @@ The collector stores metrics in partitioned PostgreSQL tables.
 
 ```markdown
 <!-- GOOD: Blank line before list, complete sentences -->
-The authentication system supports multiple token types:
+The server supports the following authentication methods:
 
-- Service tokens provide long-lived access for automated systems.
-- User tokens allow scoped access to specific resources.
-- Session tokens manage temporary user sessions.
+- API tokens provide long-lived access for automated clients.
+- OAuth access tokens let users sign in through a browser.
 ```
 
 ### Good Code Documentation

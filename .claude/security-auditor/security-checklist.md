@@ -131,12 +131,15 @@ query := fmt.Sprintf("SELECT * FROM %s WHERE id = %d", table, id)
 - [ ] Tokens stored as hashes
 - [ ] Token lookup is constant-time
 
-### Session Management
+### OAuth Token Lifecycle
 
-- [ ] Sessions expire appropriately
-- [ ] Session IDs regenerated on auth state change
-- [ ] Logout invalidates session
-- [ ] Concurrent session limits (if applicable)
+The server has no password-login sessions since 2.0; OAuth tokens take
+their place.
+
+- [ ] Access and refresh tokens expire appropriately
+- [ ] Refresh tokens rotate, and replay revokes the family
+- [ ] Revocation and user changes invalidate tokens
+- [ ] Redirect URIs checked against the current allow-list
 
 ### Error Messages
 
@@ -181,7 +184,7 @@ query := fmt.Sprintf("SELECT * FROM %s WHERE id = %d", table, id)
 
 - [ ] Passwords (plain or hashed)
 - [ ] API tokens
-- [ ] Session tokens
+- [ ] OAuth codes, access tokens and refresh tokens
 - [ ] Full connection strings
 - [ ] Personal data (unless required)
 

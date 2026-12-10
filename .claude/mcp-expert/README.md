@@ -60,12 +60,10 @@ This documentation serves as a knowledge base for understanding, maintaining, an
 ### 4. [Authentication and Authorization](authentication.md)
 
 **Topics Covered:**
-- Multi-tier authentication system
-- Token types (service, user, session)
+- API tokens and OAuth access tokens (no session tokens since 2.0)
 - Token validation process
-- Role-based access control (RBAC)
-- Group-based privilege system
-- Token scoping
+- The built-in OAuth authorisation server
+- Per-database access control
 - Security best practices
 
 **When to Read:**
@@ -124,11 +122,12 @@ This documentation serves as a knowledge base for understanding, maintaining, an
 
 ### Key Concepts
 
-- **MCP Protocol Version:** 2024-11-05
-- **Transport:** HTTP POST at `/mcp` and SSE at `/sse`
-- **Authentication:** Bearer token in Authorization header
-- **Token Types:** Service tokens, user tokens, session tokens
-- **Authorization:** Superuser or group-based privileges
+- **MCP Protocol Version:** see `ProtocolVersion` in
+  `internal/mcp/server.go`
+- **Transport:** `stdio`, or HTTP POST at `/mcp/v1`
+- **Authentication:** Bearer token in Authorization header (HTTP only)
+- **Token Types:** API tokens and OAuth access tokens
+- **Authorisation:** Per-database (token binding, `available_to_users`)
 - **Tools:** 28 available (see tools-catalog.md)
 - **Resources:** 2 available (users, service-tokens)
 - **Prompts:** Not yet implemented
@@ -143,12 +142,12 @@ This documentation serves as a knowledge base for understanding, maintaining, an
 │   ├── mcp/
 │   │   ├── types.go              # Protocol types and constructors
 │   │   ├── server.go             # MCP server and method handlers
-│   │   ├── http_server.go        # HTTP/SSE server
+│   │   ├── http_server.go        # HTTP server (/mcp/v1, /health)
 │   │   ├── helpers.go            # Helper functions
 │   │   ├── constants.go          # Protocol constants
 │   │   └── *_test.go             # Unit tests
-│   ├── auth/
-│   │   └── auth.go               # Authentication (YAML-based)
+│   ├── auth/                     # API tokens, users, bearer validation
+│   ├── oauth/                    # OAuth authorisation server
 │   ├── database/
 │   │   └── database.go           # Database connection management
 │   ├── tools/
@@ -166,13 +165,13 @@ This documentation serves as a knowledge base for understanding, maintaining, an
 │                         MCP Client                          │
 │                    (Claude, MCP Inspector)                  │
 └─────────────────────────┬───────────────────────────────────┘
-                          │ JSON-RPC over HTTP/SSE
+                          │ JSON-RPC over HTTP (or stdio)
                           │ Bearer Token Authentication
 ┌─────────────────────────▼───────────────────────────────────┐
 │                      HTTP/HTTPS Server                      │
 │                    (mcp/http_server.go)                     │
 │  ┌─────────────────────────────────────────────────────┐   │
-│  │  Endpoints: /mcp (POST), /sse (SSE), /health       │   │
+│  │  Endpoints: /mcp/v1 (POST), /health, /oauth/*       │   │
 │  │  Extracts bearer token from Authorization header    │   │
 │  └─────────────────────────┬───────────────────────────┘   │
 └────────────────────────────┼───────────────────────────────┘
@@ -182,7 +181,7 @@ This documentation serves as a knowledge base for understanding, maintaining, an
 │                    (mcp/server.go)                        │
 │  ┌──────────────────────────────────────────────────────┐  │
 │  │  1. Parse JSON-RPC request                           │  │
-│  │  2. Validate bearer token (multi-source)             │  │
+│  │  2. (Auth middleware has already checked the token)  │  │
 │  │  3. Route to method handler                          │  │
 │  │  4. Execute tool/resource/prompt                     │  │
 │  │  5. Format JSON-RPC response                         │  │

@@ -76,7 +76,7 @@ project, providing:
 - Token-based authentication
 - User-based authentication with passwords
 - Token generation and validation
-- Session token lifecycle management
+- OAuth authorisation server and token lifecycle
 - Connection ownership patterns
 - Authorization flow in MCP handlers
 
