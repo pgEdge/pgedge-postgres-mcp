@@ -399,7 +399,7 @@ server:
     enabled: false # Set to true for HPA
   knowledgebase:
     enabled: true # Enable similarity search
-    existingPvc: pgedge-nla-kb # PVC with knowledgebase
+    existingPvc: pgedge-postgres-mcp-kb # PVC with knowledgebase
   persistence:
     enabled: true # Enable persistent data directory
     size: 1Gi
@@ -409,11 +409,11 @@ ingress:
   enabled: true
   className: nginx
   hosts:
-    - host: nla.example.com
+    - host: mcp.example.com
   tls:
-    - secretName: pgedge-nla-tls
+    - secretName: pgedge-postgres-mcp-tls
       hosts:
-        - nla.example.com
+        - mcp.example.com
 ```
 
 ### Data Persistence in Kubernetes

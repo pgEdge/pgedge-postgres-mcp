@@ -73,7 +73,7 @@ server:
     # true uses the knowledgebase built into the -with-kb image; false
     # mounts kb.db from the PVC named in existingPvc.
     useBuiltIn: true
-    existingPvc: pgedge-nla-kb
+    existingPvc: pgedge-postgres-mcp-kb
     embedding:
       # "voyage", "openai", "gemini" or "ollama"; required when enabled.
       provider: ""

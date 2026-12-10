@@ -6,11 +6,15 @@ The MCP configuration properties allow you to streamline configuration of:
 * the systemd service manager.
 * the nginx reverse proxy.
 
-Each component serves a specific role: the HTTP server handles requests, systemd keeps the service running, and nginx provides TLS termination and routing.
+Each component serves a specific role: the HTTP server handles requests,
+systemd keeps the service running, and nginx provides TLS termination and
+routing.
 
 ## Configuring an HTTP Server
 
-The pgEdge MCP server and Natural Language Agent run as an HTTP/HTTPS service. After building and deploying the server in either containers or from source, you'll need to configure the deployment to work with your HTTP Server.
+The MCP server runs as an HTTP/HTTPS service. After building and deploying the
+server in either containers or from source, you'll need to configure the
+deployment to work with your HTTP Server.
 
 The following properties are required to configure a basic HTTP server:
 
@@ -42,7 +46,8 @@ For production, use certificates from Let's Encrypt or your CA:
   -key /etc/letsencrypt/live/domain.com/privkey.pem
 ```
 
-You can use the following command line options to manage your HTTP service; these properties override properties specified in the configuration file:
+You can use the following command line options to manage your HTTP service;
+these properties override properties specified in the configuration file:
 
 | Flag | Description |
 |------|-------------|
@@ -113,8 +118,8 @@ embedding:
   # gemini_api_key: "..."  # Google Gemini API key (for gemini provider)
 
 # Knowledgebase configuration (optional)
-# IMPORTANT: This section has INDEPENDENT API key configuration from the embedding
-# and LLM sections. This allows you to use different embedding providers for
+# IMPORTANT: This section has INDEPENDENT API key configuration from the
+# embedding section. This allows you to use different embedding providers for
 # semantic search vs. the generate_embeddings tool.
 knowledgebase:
   enabled: false  # Enable knowledgebase search
@@ -163,9 +168,11 @@ secret_file: ""  # defaults to postgres-mcp.secret, auto-generated if not presen
 
 ## Adding the Deployment to your Systemd Service
 
-When deploying the MCP server or Natural Language Agent in a Linux production environment, include the appropriate configuration in your systemd service unit.
+When deploying the MCP server in a Linux production environment, include the
+appropriate configuration in your systemd service unit.
 
-To add the MCP server to your systemd service, you will need to specify server properties in a file located in:
+To add the MCP server to your systemd service, you will need to specify server
+properties in a file located in:
 
 `/etc/systemd/system/pgedge-postgres-mcp.service`
 
@@ -214,7 +221,10 @@ journalctl -u pgedge-postgres-mcp -f
 
 ## Configuring a Reverse Proxy
 
-If you're running the MCP server in a production environment, we recommend running behind [nginx](https://nginx.org/en/docs/index.html) with TLS termination.  The following code snippet is the content of a server block that configures nginx with the MCP server:
+If you're running the MCP server in a production environment, we recommend
+running behind [nginx](https://nginx.org/en/docs/index.html) with TLS
+termination. The following code snippet is the content of a server block that
+configures nginx with the MCP server:
 
 ```nginx
 server {

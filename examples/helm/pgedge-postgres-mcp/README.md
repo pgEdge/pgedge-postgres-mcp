@@ -14,6 +14,11 @@ differ. Install this chart as a new release instead, and set
 `<release>-server-data`) to keep its users and tokens. The chart then
 mounts that claim and creates none of its own.
 
+The default knowledgebase claim name is now `pgedge-postgres-mcp-kb`,
+where `pgedge-nla` used `pgedge-nla-kb`. If the old release mounted the
+knowledgebase from a claim, set `server.knowledgebase.existingPvc` to
+that claim's name.
+
 ## Prerequisites
 
 - Kubernetes 1.21+, which labels each namespace with

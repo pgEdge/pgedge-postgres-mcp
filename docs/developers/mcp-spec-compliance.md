@@ -131,9 +131,9 @@ request that does not opt into the modern one.
   either, legacy or modern, so no client should expect it.
 * **Multi Round-Trip Requests (MRTR)**, and by extension **Roots,
   Sampling, and Elicitation** — this server has never implemented any
-  of the three client-side features MRTR exists to replace (it talks to
-  LLM providers directly through its own proxy, not through the MCP
-  sampling capability), so there is nothing to migrate. The spec also
+  of the three client-side features MRTR exists to replace (it never
+  calls an LLM itself, so it has no use for the MCP sampling
+  capability), so there is nothing to migrate. The spec also
   deprecates Roots, Sampling, and Logging outright as of `2026-07-28`;
   adopting them now to immediately migrate them to MRTR would be
   building a deprecated feature.

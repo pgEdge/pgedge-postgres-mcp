@@ -1,6 +1,9 @@
 # Embedding Provider Configurations
 
-The server supports generating embeddings from text using four providers: OpenAI (cloud-based), Voyage AI (cloud-based), Google Gemini (cloud-based), or Ollama (local, self-hosted). This enables you to convert natural language queries into vector embeddings for semantic search.
+The server supports generating embeddings from text using four providers:
+OpenAI (cloud-based), Voyage AI (cloud-based), Google Gemini (cloud-based), or
+Ollama (local, self-hosted). This enables you to convert natural language
+queries into vector embeddings for semantic search.
 
 ## Configuration File
 
@@ -133,8 +136,7 @@ The prefixed version takes priority if both are set.
 
 ### Using Gemini (Cloud Embeddings)
 
-**Advantages**: High quality, large vectors, shares a key with the Gemini
-LLM provider
+**Advantages**: High quality, large vectors
 
 **Configuration**:
 
@@ -186,9 +188,7 @@ API keys are loaded in the following priority order (highest to lowest):
    instead)
 
 **Note**: Both `PGEDGE_GEMINI_API_KEY` and `GEMINI_API_KEY` are supported.
-The prefixed version takes priority if both are set. The embedding and LLM
-providers read the same key variables, so a single Gemini key drives both
-chat and embeddings.
+The prefixed version takes priority if both are set.
 
 ### Using Ollama (Local Embeddings)
 
@@ -224,7 +224,8 @@ curl http://localhost:11434/api/tags
 
 ### Database Operation Logging
 
-To debug database connections, metadata loading, and queries, enable structured logging:
+To debug database connections, metadata loading, and queries, enable structured
+logging:
 
 ```bash
 # Set log level
@@ -238,8 +239,10 @@ export PGEDGE_DB_LOG_LEVEL="trace"   # Very detailed: full queries, row counts, 
 
 **Log Levels**:
 
-- `info` (recommended): Logs connections, metadata loading, queries with success/failure and timing
-- `debug`: Adds pool configuration, schema/table/column counts, and detailed query information
+- `info` (recommended): Logs connections, metadata loading, queries with
+  success/failure and timing
+- `debug`: Adds pool configuration, schema/table/column counts, and detailed
+  query information
 - `trace`: Adds full query text, arguments, and row counts
 
 **Example Output (info level)**:
@@ -254,7 +257,7 @@ export PGEDGE_DB_LOG_LEVEL="trace"   # Very detailed: full queries, row counts, 
 
 ```bash
 # Copy the example to the binary directory
-cp configs/postgres-mcp.yaml.example bin/postgres-mcp.yaml
+cp examples/pgedge-postgres-mcp-http.yaml.example bin/postgres-mcp.yaml
 
 # Edit with your settings
 vim bin/postgres-mcp.yaml
