@@ -23,6 +23,12 @@ and this project adheres to
   signed in through password login in 1.x, which was on by default, and
   without OAuth they can no longer sign in, so every request without an
   API token fails with 401.
+- The OAuth server now checks the redirect URI of every authorisation
+  request against `http.auth.oauth.allowed_redirect_uris`, as well as
+  against the client's registered redirect URIs. Clients registered
+  earlier with a redirect URI that is no longer on the list are refused,
+  including those the 1.x web client registered with `/oauth/callback`
+  and those registered before an operator narrowed the list.
 
 ## [1.2.0] - 2026-12-03
 

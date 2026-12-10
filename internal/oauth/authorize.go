@@ -46,10 +46,16 @@ func parseAuthorizeParams(v url.Values) AuthorizeParams {
 }
 
 // validateAuthorize resolves the client named by p.ClientID and confirms
-// that p.RedirectURI is permitted for it. A client with its own registered
-// redirect URIs must match one of those; a client with none registered
-// (there is none, currently, since registration requires at least one)
-// falls back to the server's configured allow-list.
+// that p.RedirectURI is permitted for it. The URI must match one of the
+// client's registered redirect URIs and must also be allowed by the
+// server's current http.auth.oauth.allowed_redirect_uris. Every client
+// comes from dynamic client registration, which checks the allow-list
+// only once, when the client registers; a registration persisted in
+// auth.db can outlive a narrower list, such as one an operator has
+// trimmed, or the /oauth/callback addresses that 1.x accepted
+// automatically for its web client. A client with no registered redirect
+// URIs (there is none, currently, since registration requires at least
+// one) is held to the allow-list alone.
 // Failure here means the redirect URI itself cannot be trusted, so the
 // caller must not redirect the browser back to it.
 func (s *Server) validateAuthorize(p AuthorizeParams) (*Client, *Error) {
@@ -60,11 +66,10 @@ func (s *Server) validateAuthorize(p AuthorizeParams) (*Client, *Error) {
 		return nil, invalid
 	}
 
-	allowed := client.RedirectURIs
-	if len(allowed) == 0 {
-		allowed = append([]string(nil), s.opts.Config.AllowedRedirectURIs...)
+	if len(client.RedirectURIs) > 0 && !redirectURIAllowed(p.RedirectURI, client.RedirectURIs) {
+		return nil, invalid
 	}
-	if !redirectURIAllowed(p.RedirectURI, allowed) {
+	if !redirectURIAllowed(p.RedirectURI, s.opts.Config.AllowedRedirectURIs) {
 		return nil, invalid
 	}
 	return client, nil

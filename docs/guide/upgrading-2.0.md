@@ -81,6 +81,14 @@ client was the only user of that address. MCP clients use the redirect
 URIs in `http.auth.oauth.allowed_redirect_uris`, as described in
 [Authentication - OAuth](auth_oauth.md).
 
+The 1.x web client registered an OAuth client with an `/oauth/callback`
+redirect URI each time a user signed in, and `auth.db` keeps those
+registrations. The 2.0.0 server checks every authorisation request
+against the current `allowed_redirect_uris` list as well as the client's
+registered URIs. The server refuses any previously registered client
+whose redirect URI is no longer on the list, including the web client's
+registrations.
+
 ## Password Login and authenticate_user
 
 Version 2.0.0 removes the `authenticate_user` tool and the session tokens
