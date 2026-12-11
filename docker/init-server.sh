@@ -245,8 +245,6 @@ fi
 
 # Create data directory with proper permissions
 # This directory stores:
-# - Conversation history (conversations.db)
-# - User preferences
 # - Generated config files (postgres-mcp.yaml)
 # - Authentication tokens and users (HTTP mode only)
 DATA_DIR="${PGEDGE_DATA_DIR:-/app/data}"

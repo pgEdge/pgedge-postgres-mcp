@@ -44,18 +44,12 @@ prepare() {
   dnf install -y jq
 
   echo "Copying packaging files..."
-  cp ${COMPONENT_NAME}/rpm/pgedge-nla.spec ~/rpmbuild/SPECS/
+  cp ${COMPONENT_NAME}/rpm/pgedge-postgres-mcp.spec ~/rpmbuild/SPECS/
 
-  echo "Staging GoReleaser tarballs into SOURCES..."
+  echo "Staging GoReleaser tarball into SOURCES..."
   stage_tarball "server.tar.gz" \
     "pgedge-postgres-mcp-server_${TAG_VERSION}_linux_${ARCH}.tar.gz" \
     ~/rpmbuild/SOURCES/pgedge-postgres-mcp-server_${PGEDGE_NLA_VERSION}_linux_${ARCH}.tar.gz
-  stage_tarball "cli.tar.gz" \
-    "pgedge-postgres-mcp-cli_${TAG_VERSION}_linux_${ARCH}.tar.gz" \
-    ~/rpmbuild/SOURCES/pgedge-postgres-mcp-cli_${PGEDGE_NLA_VERSION}_linux_${ARCH}.tar.gz
-  stage_tarball "web.tar.gz" \
-    "pgedge-nla-web_${TAG_VERSION}_noarch.tar.gz" \
-    ~/rpmbuild/SOURCES/pgedge-nla-web_${PGEDGE_NLA_VERSION}_noarch.tar.gz
 
   echo "Copying service/config sources..."
   cp ${COMPONENT_NAME}/common/* ~/rpmbuild/SOURCES/
@@ -68,12 +62,12 @@ prepare() {
     --define "pgedge_nla_version ${PGEDGE_NLA_VERSION}" \
     --define "pgedge_nla_buildnum ${PGEDGE_NLA_BUILDNUM}" \
     --define "arch ${ARCH}" \
-    ~/rpmbuild/SPECS/pgedge-nla.spec
+    ~/rpmbuild/SPECS/pgedge-postgres-mcp.spec
 }
 
 build() {
   echo "Building RPM and SRPM..."
-  QA_RPATHS=$(( 0xffff )) rpmbuild -ba ~/rpmbuild/SPECS/pgedge-nla.spec \
+  QA_RPATHS=$(( 0xffff )) rpmbuild -ba ~/rpmbuild/SPECS/pgedge-postgres-mcp.spec \
     --define "pgedge_nla_version ${PGEDGE_NLA_VERSION}" \
     --define "pgedge_nla_buildnum ${PGEDGE_NLA_BUILDNUM}" \
     --define "arch ${ARCH}"

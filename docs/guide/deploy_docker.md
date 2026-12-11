@@ -4,9 +4,12 @@ Deployment of the pgEdge Postgres MCP Server is easy; you can get up and running
 
 - a Postgres database (with pg_description support)
 - Docker
-- an LLM Provider API key: [Anthropic](https://console.anthropic.com/),
-  [OpenAI](https://platform.openai.com/), or [Ollama](https://ollama.ai/)
-  (local/free)
+- an MCP client, such as
+  [Claude Code](https://docs.anthropic.com/en/docs/claude-code); the
+  client supplies the language model.
+- optionally, an embedding provider for semantic search, such as
+  [OpenAI](https://platform.openai.com/) or a local
+  [Ollama](https://ollama.ai/) installation.
 
 In your Postgres database, you'll need to [create a `LOGIN` user](https://www.postgresql.org/docs/18/sql-createrole.html) for this demo; the user name and password will be shared in the configuration file used for deployment.
 
@@ -19,7 +22,6 @@ The following image variants are available:
 - `ghcr.io/pgedge/postgres-mcp:latest` - Base server image.
 - `ghcr.io/pgedge/postgres-mcp:latest-with-kb` - Server image
   with the built-in knowledgebase.
-- `ghcr.io/pgedge/nla-web:latest` - Web client image.
 
 The
 [`examples/docker-compose.production.yml`](https://github.com/pgEdge/pgedge-postgres-mcp/blob/main/examples/docker-compose.production.yml)
@@ -102,66 +104,42 @@ PGEDGE_EMBEDDING_PROVIDER=voyage
 PGEDGE_EMBEDDING_MODEL=voyage-3
 ```
 
-Provide your API key in the LLM API KEYS section:
+Provide the embedding provider's API key, or the Ollama URL, in the
+`API KEYS` section:
 
 ```bash
 # ============================================================================
-# LLM API KEYS
+# API KEYS
 # ============================================================================
-# Anthropic API key (for Claude models and Voyage embeddings)
-# Get your key from: https://console.anthropic.com/
-PGEDGE_ANTHROPIC_API_KEY=your-anthropic-api-key-here
-
-# OpenAI API key (for GPT models and OpenAI embeddings)
-# Get your key from: https://platform.openai.com/
+# OpenAI: https://platform.openai.com/
 PGEDGE_OPENAI_API_KEY=your-openai-api-key-here
 
-# Google Gemini API key (for Gemini models and Gemini embeddings)
-# Get your key from: https://aistudio.google.com/apikey
-PGEDGE_GEMINI_API_KEY=your-gemini-api-key-here
-
-# Ollama server URL (for local models)
-# Default: http://localhost:11434 (change if Ollama runs elsewhere)
+# Ollama (for local models)
 PGEDGE_OLLAMA_URL=http://localhost:11434
 ```
 
-
-!!! tip "API Key Security"
-    For a production environment, mount API key files instead of using environment variables:
-    ```yaml
-    volumes:
-      - ~/.anthropic-api-key:/app/.anthropic-api-key:ro
-    ```
-
 When HTTP mode is enabled, the container initializes
-authentication during startup. You can specify user
-information in the `AUTHENTICATION CONFIGURATION` section.
-For a simple test environment, the `INIT_USERS` property
-is the simplest configuration:
+authentication during startup. You can specify tokens and
+users in the `AUTHENTICATION` section. For a simple test
+environment, an API token in the `INIT_TOKENS` property is the
+simplest configuration:
 
 ```bash
 # ============================================================================
-# AUTHENTICATION CONFIGURATION
+# AUTHENTICATION
 # ============================================================================
-# The server supports both token-based and user-based authentication
-# simultaneously. You can initialize both types during container startup.
-
-# Initialize tokens (comma-separated list)
-# Use for service-to-service authentication or API access
-# Format: token1,token2,token3
-# Example: INIT_TOKENS=my-secret-token-1,my-secret-token-2
-INIT_TOKENS=
-
-# Initialize users (comma-separated list of username:password pairs)
-# Use for interactive user authentication with session tokens
-# Format: username1:password1,username2:password2
+# Initialize users (username:password pairs, comma-separated)
 # Example: INIT_USERS=alice:secret123,bob:secret456
 INIT_USERS=
 
-# Client token for CLI access (if using token authentication)
-# This should match one of the tokens in INIT_TOKENS
-MCP_CLIENT_TOKEN=
+# Initialize API tokens (comma-separated)
+# Example: INIT_TOKENS=my-token-1,my-token-2
+INIT_TOKENS=
 ```
+
+Users sign in through OAuth, which needs an issuer URL in
+`PGEDGE_AUTH_OAUTH_ISSUER`; see
+[Authentication - OAuth](auth_oauth.md) for the details.
 
 `INIT_USERS` only adds users that are not in the users file yet; a user
 who already exists keeps the password stored for them. To change a
@@ -169,25 +147,9 @@ password later, run the server's `-update-user` command against the
 users file in the data volume. To remove a user, delete the entry from
 `INIT_USERS` and run the `-delete-user` command; otherwise, the next
 start adds the user again. The server watches the users file and ends
-the sessions of a changed or removed user. If the server logs a warning
-that it cannot watch the users file, restart it after each change.
-
-You also need to specify the LLM provider information in the `LLM CONFIGURATION FOR CLIENTS` section:
-
-```bash
-# ============================================================================
-# LLM CONFIGURATION FOR CLIENTS
-# ============================================================================
-# Default LLM provider for chat clients: anthropic, openai, gemini, or ollama
-PGEDGE_LLM_PROVIDER=anthropic
-
-# Default LLM model for chat clients
-# Anthropic: claude-sonnet-5-5, claude-opus-5-5, etc.
-# OpenAI: gpt-6-luna, gpt-4-turbo, etc.
-# Gemini: gemini-2.5-flash, gemini-2.5-pro, etc.
-# Ollama: llama3, mistral, etc.
-PGEDGE_LLM_MODEL=claude-sonnet-5-5
-```
+the OAuth grants of a changed or removed user. If the server logs a
+warning that it cannot watch the users file, restart it after each
+change.
 
 **Deploy the Server**
 
@@ -197,9 +159,17 @@ After updating the configuration file, you can start the docker container and de
 docker-compose up -d
 ```
 
-**Connect with a Browser**
+**Connect an MCP Client**
 
-When the deployment completes, use your browser to open [http://localhost:8081](http://localhost:8081) and log in with the credentials you set in the  `INIT_USERS` property.
+When the deployment completes, connect your MCP client to the server at
+`http://localhost:8080/mcp/v1`. In the following example, the
+`claude mcp add` command adds the server to Claude Code with a token
+from `INIT_TOKENS`:
+
+```bash
+claude mcp add --transport http pgedge http://localhost:8080/mcp/v1 \
+    --header "Authorization: Bearer my-token-1"
+```
 
 !!! success "You're ready!"
     Start asking questions about your database in natural language.
@@ -211,7 +181,7 @@ services with detailed configuration options. You can use this
 file as a starting point for production deployments.
 
 In the following example, the `docker-compose.yml` file defines
-the MCP server and an optional web client service:
+the MCP server service:
 
 ```yaml
 services:
@@ -241,24 +211,11 @@ services:
             start_period: 10s
         restart: unless-stopped
 
-    # Web Client (optional)
-    web:
-        build:
-            context: .
-            dockerfile: Dockerfile.web
-        ports:
-            - "8081:80"
-        environment:
-            - MCP_SERVER_URL=http://postgres-mcp:8080
-        depends_on:
-            postgres-mcp:
-                condition: service_healthy
-        restart: unless-stopped
 ```
 
 The `postgres-mcp` service mounts token and user configuration
-files as read-only volumes. The `web` service waits for the MCP
-server to pass its health check before starting.
+files as read-only volumes, and Docker checks the `/health`
+endpoint to confirm that the server is ready.
 
 ## Complete Environment Variable Reference
 
@@ -312,25 +269,16 @@ PGEDGE_EMBEDDING_PROVIDER=voyage
 PGEDGE_EMBEDDING_MODEL=voyage-3
 
 # ============================================================
-# LLM API KEYS
+# API KEYS
 # ============================================================
-PGEDGE_ANTHROPIC_API_KEY=your-anthropic-api-key
 PGEDGE_OPENAI_API_KEY=your-openai-api-key
-PGEDGE_GEMINI_API_KEY=your-gemini-api-key
 PGEDGE_OLLAMA_URL=http://localhost:11434
 
 # ============================================================
-# LLM CONFIGURATION FOR CLIENTS
+# AUTHENTICATION
 # ============================================================
-PGEDGE_LLM_PROVIDER=anthropic
-PGEDGE_LLM_MODEL=claude-sonnet-5-5
-
-# ============================================================
-# AUTHENTICATION CONFIGURATION
-# ============================================================
-INIT_TOKENS=
+INIT_TOKENS=my-token-1
 INIT_USERS=alice:secret123,bob:secret456
-MCP_CLIENT_TOKEN=
 
 # ============================================================
 # KNOWLEDGEBASE CONFIGURATION (Optional)
@@ -379,11 +327,11 @@ five minutes with a minimal configuration.
    `PGEDGE_DB_HOST`, `PGEDGE_DB_USER`, and
    `PGEDGE_DB_PASSWORD`.
 
-4. Set at least one API key such as
-   `PGEDGE_ANTHROPIC_API_KEY` or `PGEDGE_OPENAI_API_KEY`.
+4. Optionally, set `PGEDGE_OPENAI_API_KEY` or
+   `PGEDGE_OLLAMA_URL` for embedding generation.
 
-5. Set the `INIT_USERS` variable with a username and password
-   pair; for example, `alice:secret123`.
+5. Set the `INIT_TOKENS` variable with an API token; for
+   example, `my-token-1`.
 
 6. Start the Docker containers in detached mode.
 
@@ -391,8 +339,8 @@ five minutes with a minimal configuration.
     docker-compose up -d
     ```
 
-7. Open [http://localhost:8081](http://localhost:8081) in a
-   browser and log in with the credentials you configured.
+7. Connect your MCP client to `http://localhost:8080/mcp/v1`,
+   sending the token in an `Authorization: Bearer` header.
 
 The server begins accepting natural language queries after
 the containers finish starting.

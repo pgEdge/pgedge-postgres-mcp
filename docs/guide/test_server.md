@@ -14,12 +14,11 @@ When you navigate to that address, you should see the following response:
 
 **Verifying Server Functionality**
 
-You can manually test the server with JSON-RPC requests. In the following example, the commands set the API key environment variable, send an initialize request to the server, and then send a tools list request.
+You can manually test the server with JSON-RPC requests. In the following
+example, the commands send an initialize request to the server, and then
+send a tools list request.
 
 ```bash
-# Set environment
-export ANTHROPIC_API_KEY="sk-ant-..."
-
 # Test initialize
 echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}' | ./bin/pgedge-postgres-mcp
 

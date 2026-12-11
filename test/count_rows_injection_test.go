@@ -71,7 +71,7 @@ func TestCountRowsWhereClauseRejectsSubqueries(t *testing.T) {
 		t.Skip("TEST_PGEDGE_POSTGRES_CONNECTION_STRING not set")
 	}
 
-	server, err := StartMCPServer(t, connString, "dummy-key-for-testing")
+	server, err := StartMCPServer(t, connString)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -251,7 +251,7 @@ func TestCountRowsForcesStandardConformingStrings(t *testing.T) {
 	}
 	t.Setenv("PGOPTIONS", "-c standard_conforming_strings=off")
 
-	server, err := StartMCPServer(t, connString, "dummy-key-for-testing")
+	server, err := StartMCPServer(t, connString)
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}

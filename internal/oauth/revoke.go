@@ -28,7 +28,7 @@ func (s *Server) handleRevoke(w http.ResponseWriter, r *http.Request) {
 	// Revocation is unauthenticated, and its failures (a wrong method, a
 	// malformed body, a missing token) are not credential guesses, so it
 	// meters on the anonymous limiter rather than the one that gates
-	// password login: counting them there would let a handful of empty
+	// the login form: counting them there would let a handful of empty
 	// POSTs lock every user at an address out of signing in.
 	//
 	// Only those failures are checked against the limiter. A request that

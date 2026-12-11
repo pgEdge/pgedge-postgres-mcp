@@ -36,9 +36,6 @@ type Config struct {
 	// Embedding configuration
 	Embedding EmbeddingConfig `yaml:"embedding"`
 
-	// LLM configuration (for web client chat proxy)
-	LLM LLMConfig `yaml:"llm"`
-
 	// Knowledgebase configuration
 	Knowledgebase KnowledgebaseConfig `yaml:"knowledgebase"`
 
@@ -51,8 +48,12 @@ type Config struct {
 	// Custom definitions file path (for user-defined prompts and resources)
 	CustomDefinitionsPath string `yaml:"custom_definitions_path"`
 
-	// Data directory path (for conversation history, etc.)
+	// Data directory path (for auth.db and other server state)
 	DataDir string `yaml:"data_dir"`
+
+	// Warnings lists settings that were found but are no longer supported.
+	// LoadConfig fills it; the caller decides how to report them.
+	Warnings []string `yaml:"-"`
 
 	// Trace file path (for logging MCP requests/responses in JSONL format)
 	TraceFile string `yaml:"trace_file"`
@@ -170,12 +171,13 @@ type HTTPConfig struct {
 
 	// AllowedOrigins lists the web origins the server accepts in the
 	// Origin header, as scheme://host[:port]. A browser sets that header;
-	// a request without one is unaffected, so command line clients need no
-	// configuration here. Leaving this empty accepts loopback origins on
-	// any port and refuses every other origin with 403, which is what
-	// prevents a hostile page from driving a local server through DNS
-	// rebinding. A deployment published under a real hostname must name
-	// that origin here, or its own web client will be refused.
+	// a request without one is unaffected, so command line MCP clients
+	// need no configuration here. This is DNS rebinding protection for
+	// the MCP endpoint, as the MCP specification requires: leaving it
+	// empty accepts loopback origins on any port and refuses every other
+	// origin with 403, which stops a hostile page from driving a local
+	// server. A browser-based MCP client served from a real hostname must
+	// have that origin named here, or its requests will be refused.
 	AllowedOrigins []string `yaml:"allowed_origins"`
 }
 
@@ -211,9 +213,8 @@ type AuthConfig struct {
 // existing configuration that never mentions this block keeps working
 // exactly as it did before these methods existed.
 type AuthMethodsConfig struct {
-	APITokens     *bool `yaml:"api_tokens"`     // nil means true
-	PasswordLogin *bool `yaml:"password_login"` // nil means true
-	OAuth         *bool `yaml:"oauth"`          // nil means true
+	APITokens *bool `yaml:"api_tokens"` // nil means true
+	OAuth     *bool `yaml:"oauth"`      // nil means true
 }
 
 // boolOrTrue reports the value pointed to by p, treating a nil pointer as
@@ -223,9 +224,6 @@ func boolOrTrue(p *bool) bool { return p == nil || *p }
 
 // APITokensEnabled reports whether API token authentication is enabled.
 func (m AuthMethodsConfig) APITokensEnabled() bool { return boolOrTrue(m.APITokens) }
-
-// PasswordLoginEnabled reports whether username/password login is enabled.
-func (m AuthMethodsConfig) PasswordLoginEnabled() bool { return boolOrTrue(m.PasswordLogin) }
 
 // OAuthEnabled reports whether the OAuth authentication method is enabled.
 func (m AuthMethodsConfig) OAuthEnabled() bool { return boolOrTrue(m.OAuth) }
@@ -611,25 +609,6 @@ type EmbeddingConfig struct {
 	PerAttemptTimeout int    `yaml:"per_attempt_timeout"` // Per-attempt HTTP timeout in seconds (0 = unlimited; default: 60)
 }
 
-// LLMConfig holds LLM configuration for web client chat proxy
-type LLMConfig struct {
-	Enabled             bool   `yaml:"enabled"`                // Whether LLM proxy is enabled (default: false)
-	Provider            string `yaml:"provider"`               // "anthropic", "openai", "ollama", or "gemini"
-	Model               string `yaml:"model"`                  // Provider-specific model name
-	AnthropicAPIKey     string `yaml:"anthropic_api_key"`      // API key for Anthropic (direct - discouraged, use api_key_file or env var instead)
-	AnthropicAPIKeyFile string `yaml:"anthropic_api_key_file"` // Path to file containing Anthropic API key
-	AnthropicBaseURL    string `yaml:"anthropic_base_url"`     // Base URL for Anthropic API (default: https://api.anthropic.com)
-	OpenAIAPIKey        string `yaml:"openai_api_key"`         // API key for OpenAI (direct - discouraged, use api_key_file or env var instead)
-	OpenAIAPIKeyFile    string `yaml:"openai_api_key_file"`    // Path to file containing OpenAI API key
-	OpenAIBaseURL       string `yaml:"openai_base_url"`        // Base URL for OpenAI API (default: https://api.openai.com)
-	OllamaURL           string `yaml:"ollama_url"`             // URL for Ollama service (default: http://localhost:11434)
-	GeminiAPIKey        string `yaml:"gemini_api_key"`         // API key for Google Gemini (direct - discouraged, use api_key_file or env var instead)
-	GeminiAPIKeyFile    string `yaml:"gemini_api_key_file"`    // Path to file containing Gemini API key
-	GeminiBaseURL       string `yaml:"gemini_base_url"`        // Base URL for Gemini API (default: https://generativelanguage.googleapis.com)
-	MaxTokens           int    `yaml:"max_tokens"`             // Maximum tokens for LLM response (default: 4096)
-	PerAttemptTimeout   int    `yaml:"per_attempt_timeout"`    // Per-attempt HTTP timeout in seconds (0 = unlimited; default: 60)
-}
-
 // KnowledgebaseConfig holds knowledgebase configuration
 type KnowledgebaseConfig struct {
 	Enabled      bool   `yaml:"enabled"`       // Whether knowledgebase search is enabled (default: false)
@@ -661,8 +640,9 @@ func LoadConfig(configPath string, cliFlags CLIFlags) (*Config, error) {
 	cfg := defaultConfig()
 
 	// Load config file if it exists
+	var rawYAML []byte
 	if configPath != "" {
-		fileCfg, err := loadConfigFile(configPath)
+		fileCfg, raw, err := readConfigFile(configPath)
 		if err != nil {
 			// If file was explicitly specified, error out
 			if cliFlags.ConfigFileSet {
@@ -672,8 +652,13 @@ func LoadConfig(configPath string, cliFlags CLIFlags) (*Config, error) {
 		} else {
 			// Merge file config into defaults
 			mergeConfig(cfg, fileCfg)
+			rawYAML = raw
 		}
 	}
+
+	// Report settings that 2.0.0 no longer supports. The loader ignores
+	// unknown keys, so without this they would vanish silently.
+	cfg.Warnings = removedSettings(rawYAML, os.Getenv)
 
 	// Override with environment variables
 	applyEnvironmentVariables(cfg)
@@ -689,7 +674,10 @@ func LoadConfig(configPath string, cliFlags CLIFlags) (*Config, error) {
 
 	// Validate final configuration
 	if err := validateConfig(cfg); err != nil {
-		return nil, fmt.Errorf("invalid configuration: %w", err)
+		// Return the configuration alongside the error so that the caller
+		// can still show cfg.Warnings about removed settings, which
+		// often explain why validation failed.
+		return cfg, fmt.Errorf("invalid configuration: %w", err)
 	}
 
 	return cfg, nil
@@ -821,16 +809,6 @@ func defaultConfig() *Config {
 			OllamaURL:         "http://localhost:11434", // Default Ollama URL
 			PerAttemptTimeout: 60,                       // Default per-attempt HTTP timeout (seconds)
 		},
-		LLM: LLMConfig{
-			Enabled:           false,                    // Disabled by default (opt-in)
-			Provider:          "anthropic",              // Default provider
-			Model:             "claude-sonnet-5-5",      // Default Anthropic model
-			AnthropicAPIKey:   "",                       // Must be provided if using Anthropic
-			OpenAIAPIKey:      "",                       // Must be provided if using OpenAI
-			OllamaURL:         "http://localhost:11434", // Default Ollama URL
-			MaxTokens:         4096,                     // Default max tokens
-			PerAttemptTimeout: 60,                       // Default per-attempt HTTP timeout (seconds)
-		},
 		Knowledgebase: KnowledgebaseConfig{
 			Enabled:           false,    // Disabled by default (opt-in)
 			DatabasePath:      "",       // Must be provided if enabled
@@ -851,30 +829,30 @@ func defaultConfig() *Config {
 
 // loadConfigFile loads configuration from a YAML file
 func loadConfigFile(path string) (*Config, error) {
+	cfg, _, err := readConfigFile(path)
+	return cfg, err
+}
+
+// readConfigFile parses a configuration file and also returns its raw bytes,
+// so that callers can inspect keys the Config struct no longer declares.
+func readConfigFile(path string) (*Config, []byte, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var cfg Config
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return nil, fmt.Errorf("failed to parse YAML: %w", err)
+		return nil, nil, fmt.Errorf("failed to parse YAML: %w", err)
 	}
 
-	return &cfg, nil
-}
-
-// llmSectionSet reports whether a configuration source says anything at all
-// about the LLM. Comparing against the zero value rather than naming
-// individual fields means a field added later is covered without anyone
-// having to remember to extend this, which is how the section came to drop
-// sources that set only a base URL or a key file.
-func llmSectionSet(c *LLMConfig) bool {
-	return *c != LLMConfig{}
+	return &cfg, data, nil
 }
 
 // embeddingSectionSet reports whether a configuration source says anything at
-// all about embeddings, on the same terms as llmSectionSet.
+// all about embeddings. Comparing against the zero value rather than naming
+// individual fields means a field added later is covered without anyone
+// having to remember to extend this.
 func embeddingSectionSet(c *EmbeddingConfig) bool {
 	return *c != EmbeddingConfig{}
 }
@@ -927,9 +905,6 @@ func mergeConfig(dest, src *Config) {
 	// default-enabled behaviour.
 	if src.HTTP.Auth.Methods.APITokens != nil {
 		dest.HTTP.Auth.Methods.APITokens = src.HTTP.Auth.Methods.APITokens
-	}
-	if src.HTTP.Auth.Methods.PasswordLogin != nil {
-		dest.HTTP.Auth.Methods.PasswordLogin = src.HTTP.Auth.Methods.PasswordLogin
 	}
 	if src.HTTP.Auth.Methods.OAuth != nil {
 		dest.HTTP.Auth.Methods.OAuth = src.HTTP.Auth.Methods.OAuth
@@ -1005,9 +980,8 @@ func mergeConfig(dest, src *Config) {
 		dest.Databases = src.Databases
 	}
 
-	// Embedding - merged on the same terms as the LLM section below, and
-	// for the same reason: a source setting only a key file or a base URL
-	// was being thrown away.
+	// Embedding - merged when the section carries anything at all, as a
+	// source setting only a key file or a base URL was once thrown away.
 	if embeddingSectionSet(&src.Embedding) {
 		if src.Embedding.Enabled {
 			dest.Embedding.Enabled = src.Embedding.Enabled
@@ -1050,62 +1024,6 @@ func mergeConfig(dest, src *Config) {
 		}
 		if src.Embedding.PerAttemptTimeout != 0 {
 			dest.Embedding.PerAttemptTimeout = src.Embedding.PerAttemptTimeout
-		}
-	}
-
-	// LLM - merge when the section carries anything at all. Testing only
-	// the provider and the enabled flag dropped a source that set just one
-	// subordinate field, so a configuration naming only, say, a base URL or
-	// a key file was silently discarded.
-	if llmSectionSet(&src.LLM) {
-		// A bool cannot distinguish "absent" from "false", so only a true
-		// propagates, as with every other bool in this function. Merging
-		// it unconditionally would let a source that sets nothing but a
-		// base URL switch off an LLM another source had enabled.
-		if src.LLM.Enabled {
-			dest.LLM.Enabled = src.LLM.Enabled
-		}
-		if src.LLM.Provider != "" {
-			dest.LLM.Provider = src.LLM.Provider
-		}
-		if src.LLM.Model != "" {
-			dest.LLM.Model = src.LLM.Model
-		}
-		if src.LLM.AnthropicAPIKey != "" {
-			dest.LLM.AnthropicAPIKey = src.LLM.AnthropicAPIKey
-		}
-		if src.LLM.AnthropicAPIKeyFile != "" {
-			dest.LLM.AnthropicAPIKeyFile = src.LLM.AnthropicAPIKeyFile
-		}
-		if src.LLM.AnthropicBaseURL != "" {
-			dest.LLM.AnthropicBaseURL = src.LLM.AnthropicBaseURL
-		}
-		if src.LLM.OpenAIAPIKey != "" {
-			dest.LLM.OpenAIAPIKey = src.LLM.OpenAIAPIKey
-		}
-		if src.LLM.OpenAIAPIKeyFile != "" {
-			dest.LLM.OpenAIAPIKeyFile = src.LLM.OpenAIAPIKeyFile
-		}
-		if src.LLM.OpenAIBaseURL != "" {
-			dest.LLM.OpenAIBaseURL = src.LLM.OpenAIBaseURL
-		}
-		if src.LLM.OllamaURL != "" {
-			dest.LLM.OllamaURL = src.LLM.OllamaURL
-		}
-		if src.LLM.GeminiAPIKey != "" {
-			dest.LLM.GeminiAPIKey = src.LLM.GeminiAPIKey
-		}
-		if src.LLM.GeminiAPIKeyFile != "" {
-			dest.LLM.GeminiAPIKeyFile = src.LLM.GeminiAPIKeyFile
-		}
-		if src.LLM.GeminiBaseURL != "" {
-			dest.LLM.GeminiBaseURL = src.LLM.GeminiBaseURL
-		}
-		if src.LLM.MaxTokens != 0 {
-			dest.LLM.MaxTokens = src.LLM.MaxTokens
-		}
-		if src.LLM.PerAttemptTimeout != 0 {
-			dest.LLM.PerAttemptTimeout = src.LLM.PerAttemptTimeout
 		}
 	}
 
@@ -1356,7 +1274,6 @@ func applyEnvironmentVariables(cfg *Config) {
 	setIntFromEnv(&cfg.HTTP.Auth.RateLimitMaxAttempts, "PGEDGE_AUTH_RATE_LIMIT_MAX_ATTEMPTS")
 	setStringFromEnv(&cfg.HTTP.Auth.OAuth.Issuer, "PGEDGE_AUTH_OAUTH_ISSUER")
 	setBoolPtrFromEnv(&cfg.HTTP.Auth.Methods.APITokens, "PGEDGE_AUTH_METHOD_API_TOKENS")
-	setBoolPtrFromEnv(&cfg.HTTP.Auth.Methods.PasswordLogin, "PGEDGE_AUTH_METHOD_PASSWORD_LOGIN")
 	setBoolPtrFromEnv(&cfg.HTTP.Auth.Methods.OAuth, "PGEDGE_AUTH_METHOD_OAUTH")
 
 	// Client IP resolution
@@ -1475,42 +1392,6 @@ func applyEnvironmentVariables(cfg *Config) {
 	setStringFromEnv(&cfg.Embedding.GeminiBaseURL, "PGEDGE_GEMINI_EMBEDDING_BASE_URL")
 	setIntFromEnv(&cfg.Embedding.PerAttemptTimeout, "PGEDGE_EMBEDDING_PER_ATTEMPT_TIMEOUT")
 
-	// LLM
-	setBoolFromEnv(&cfg.LLM.Enabled, "PGEDGE_LLM_ENABLED")
-	setStringFromEnv(&cfg.LLM.Provider, "PGEDGE_LLM_PROVIDER")
-	setStringFromEnv(&cfg.LLM.Model, "PGEDGE_LLM_MODEL")
-	// API key loading priority: env vars > api_key_file > direct config value
-	// 1. Try environment variables first (PGEDGE_ prefixed, then standard)
-	setStringFromEnvWithFallback(&cfg.LLM.AnthropicAPIKey, "PGEDGE_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY")
-	setStringFromEnvWithFallback(&cfg.LLM.OpenAIAPIKey, "PGEDGE_OPENAI_API_KEY", "OPENAI_API_KEY")
-	setStringFromEnvWithFallback(&cfg.LLM.GeminiAPIKey, "PGEDGE_GEMINI_API_KEY", "GEMINI_API_KEY")
-	// 2. If env vars not set and api_key_file is specified, load from file
-	if cfg.LLM.AnthropicAPIKey == "" && cfg.LLM.AnthropicAPIKeyFile != "" {
-		if key, err := readAPIKeyFromFile(cfg.LLM.AnthropicAPIKeyFile); err == nil && key != "" {
-			cfg.LLM.AnthropicAPIKey = key
-		}
-		// Note: errors are silently ignored - file may not exist and that's ok
-	}
-	if cfg.LLM.OpenAIAPIKey == "" && cfg.LLM.OpenAIAPIKeyFile != "" {
-		if key, err := readAPIKeyFromFile(cfg.LLM.OpenAIAPIKeyFile); err == nil && key != "" {
-			cfg.LLM.OpenAIAPIKey = key
-		}
-		// Note: errors are silently ignored - file may not exist and that's ok
-	}
-	if cfg.LLM.GeminiAPIKey == "" && cfg.LLM.GeminiAPIKeyFile != "" {
-		if key, err := readAPIKeyFromFile(cfg.LLM.GeminiAPIKeyFile); err == nil && key != "" {
-			cfg.LLM.GeminiAPIKey = key
-		}
-		// Note: errors are silently ignored - file may not exist and that's ok
-	}
-	// 3. Direct config value (if set) is already in cfg.LLM.AnthropicAPIKey/OpenAIAPIKey/GeminiAPIKey from mergeConfig
-	setStringFromEnv(&cfg.LLM.OllamaURL, "PGEDGE_OLLAMA_URL")
-	// Base URL overrides for LLM providers (useful for proxies)
-	setStringFromEnv(&cfg.LLM.AnthropicBaseURL, "PGEDGE_ANTHROPIC_BASE_URL")
-	setStringFromEnv(&cfg.LLM.OpenAIBaseURL, "PGEDGE_OPENAI_BASE_URL")
-	setStringFromEnv(&cfg.LLM.GeminiBaseURL, "PGEDGE_GEMINI_BASE_URL")
-	setIntFromEnv(&cfg.LLM.MaxTokens, "PGEDGE_LLM_MAX_TOKENS")
-	setIntFromEnv(&cfg.LLM.PerAttemptTimeout, "PGEDGE_LLM_PER_ATTEMPT_TIMEOUT")
 	// Knowledgebase
 	setBoolFromEnv(&cfg.Knowledgebase.Enabled, "PGEDGE_KB_ENABLED")
 	setStringFromEnv(&cfg.Knowledgebase.DatabasePath, "PGEDGE_KB_DATABASE_PATH")
@@ -1709,7 +1590,7 @@ func validateConfig(cfg *Config) error {
 		}
 	}
 
-	if err := validateAuthConfig(&cfg.HTTP.Auth); err != nil {
+	if err := validateAuthConfig(&cfg.HTTP.Auth, cfg.HTTP.Enabled); err != nil {
 		return err
 	}
 
@@ -1762,17 +1643,24 @@ var cssHexColour = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-
 // OAuth authorisation server block when it is active. It returns nil
 // whenever authentication as a whole is disabled, since none of these
 // settings then have any effect.
-func validateAuthConfig(a *AuthConfig) error {
+func validateAuthConfig(a *AuthConfig, httpEnabled bool) error {
 	if !a.Enabled {
 		return nil
 	}
-	if !a.Methods.APITokensEnabled() && !a.Methods.PasswordLoginEnabled() && !a.OAuthActive() {
-		return fmt.Errorf("http.auth.methods: at least one authentication method must be enabled (oauth also needs http.auth.oauth.issuer)")
+	// Authentication only applies to HTTP mode, so a stdio-only
+	// configuration need not have a usable method.
+	if httpEnabled && !a.Methods.APITokensEnabled() && !a.OAuthActive() {
+		return fmt.Errorf("http.auth.methods: at least one authentication method must be enabled (oauth also needs http.auth.oauth.issuer); password_login, which was on by default in 1.x, was removed in 2.0.0, so enable api_tokens or configure oauth, see %s", UpgradeGuideURL)
 	}
 	if !a.OAuthActive() {
 		return nil
 	}
-	o := &a.OAuth
+	return validateOAuthConfig(&a.OAuth)
+}
+
+// validateOAuthConfig checks the OAuth authorisation server block, which
+// only matters once OAuth is active.
+func validateOAuthConfig(o *OAuthConfig) error {
 	u, err := url.Parse(o.Issuer)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return fmt.Errorf("http.auth.oauth.issuer: must be an absolute http(s) URL")
@@ -1796,7 +1684,12 @@ func validateAuthConfig(a *AuthConfig) error {
 			return fmt.Errorf("http.auth.oauth.allowed_redirect_uris: %q is not an absolute URL", r)
 		}
 	}
-	lp := &o.LoginPage
+	return validateLoginPage(&o.LoginPage)
+}
+
+// validateLoginPage checks the OAuth login page branding: colours must be
+// CSS hex values, and any files must exist and be a safe image type.
+func validateLoginPage(lp *LoginPageConfig) error {
 	for name, c := range map[string]string{"primary_colour": lp.PrimaryColour, "secondary_colour": lp.SecondaryColour} {
 		if !cssHexColour.MatchString(c) {
 			return fmt.Errorf("http.auth.oauth.login_page.%s: %q is not a CSS hex colour", name, c)

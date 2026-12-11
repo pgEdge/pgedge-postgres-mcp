@@ -734,216 +734,6 @@ func TestHandlePromptGetHTTP_Error(t *testing.T) {
 	}
 }
 
-func TestHandleListDatabasesHTTP_NoProvider(t *testing.T) {
-	tools := &mockToolProvider{}
-	server := NewServer(tools)
-
-	rpcReq := JSONRPCRequest{
-		JSONRPC: "2.0",
-		ID:      1,
-		Method:  "pgedge/listDatabases",
-	}
-
-	body, _ := json.Marshal(rpcReq)
-	req := httptest.NewRequest(http.MethodPost, "/mcp/v1", bytes.NewReader(body))
-	w := httptest.NewRecorder()
-
-	server.handleHTTPRequest(w, req)
-
-	var response JSONRPCResponse
-	if err := json.NewDecoder(w.Body).Decode(&response); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-
-	if response.Error == nil {
-		t.Fatal("expected error response")
-	}
-}
-
-func TestHandleListDatabasesHTTP_Success(t *testing.T) {
-	tools := &mockToolProvider{}
-	databases := &mockDatabaseProvider{
-		databases: []DatabaseInfo{
-			{Name: "db1", Host: "localhost", Port: 5432},
-		},
-		current: "db1",
-	}
-	server := NewServer(tools)
-	server.SetDatabaseProvider(databases)
-
-	rpcReq := JSONRPCRequest{
-		JSONRPC: "2.0",
-		ID:      1,
-		Method:  "pgedge/listDatabases",
-	}
-
-	body, _ := json.Marshal(rpcReq)
-	req := httptest.NewRequest(http.MethodPost, "/mcp/v1", bytes.NewReader(body))
-	w := httptest.NewRecorder()
-
-	server.handleHTTPRequest(w, req)
-
-	var response JSONRPCResponse
-	if err := json.NewDecoder(w.Body).Decode(&response); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-
-	if response.Error != nil {
-		t.Fatalf("unexpected error: %v", response.Error)
-	}
-}
-
-func TestHandleListDatabasesHTTP_Error(t *testing.T) {
-	tools := &mockToolProvider{}
-	databases := &mockDatabaseProvider{
-		listErr: errors.New("connection failed"),
-	}
-	server := NewServer(tools)
-	server.SetDatabaseProvider(databases)
-
-	rpcReq := JSONRPCRequest{
-		JSONRPC: "2.0",
-		ID:      1,
-		Method:  "pgedge/listDatabases",
-	}
-
-	body, _ := json.Marshal(rpcReq)
-	req := httptest.NewRequest(http.MethodPost, "/mcp/v1", bytes.NewReader(body))
-	w := httptest.NewRecorder()
-
-	server.handleHTTPRequest(w, req)
-
-	var response JSONRPCResponse
-	if err := json.NewDecoder(w.Body).Decode(&response); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-
-	if response.Error == nil {
-		t.Fatal("expected error response")
-	}
-}
-
-func TestHandleSelectDatabaseHTTP_Success(t *testing.T) {
-	tools := &mockToolProvider{}
-	databases := &mockDatabaseProvider{
-		databases: []DatabaseInfo{
-			{Name: "db1", Host: "localhost", Port: 5432},
-		},
-		current: "db1",
-	}
-	server := NewServer(tools)
-	server.SetDatabaseProvider(databases)
-
-	rpcReq := JSONRPCRequest{
-		JSONRPC: "2.0",
-		ID:      1,
-		Method:  "pgedge/selectDatabase",
-		Params: map[string]interface{}{
-			"name": "db1",
-		},
-	}
-
-	body, _ := json.Marshal(rpcReq)
-	req := httptest.NewRequest(http.MethodPost, "/mcp/v1", bytes.NewReader(body))
-	w := httptest.NewRecorder()
-
-	server.handleHTTPRequest(w, req)
-
-	var response JSONRPCResponse
-	if err := json.NewDecoder(w.Body).Decode(&response); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-
-	if response.Error != nil {
-		t.Fatalf("unexpected error: %v", response.Error)
-	}
-
-	// Check response has success field
-	result, ok := response.Result.(map[string]interface{})
-	if !ok {
-		t.Fatal("expected result to be a map")
-	}
-	if result["success"] != true {
-		t.Errorf("expected success=true, got %v", result["success"])
-	}
-}
-
-func TestHandleSelectDatabaseHTTP_EmptyName(t *testing.T) {
-	tools := &mockToolProvider{}
-	databases := &mockDatabaseProvider{}
-	server := NewServer(tools)
-	server.SetDatabaseProvider(databases)
-
-	rpcReq := JSONRPCRequest{
-		JSONRPC: "2.0",
-		ID:      1,
-		Method:  "pgedge/selectDatabase",
-		Params: map[string]interface{}{
-			"name": "",
-		},
-	}
-
-	body, _ := json.Marshal(rpcReq)
-	req := httptest.NewRequest(http.MethodPost, "/mcp/v1", bytes.NewReader(body))
-	w := httptest.NewRecorder()
-
-	server.handleHTTPRequest(w, req)
-
-	var response JSONRPCResponse
-	if err := json.NewDecoder(w.Body).Decode(&response); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-
-	if response.Error == nil {
-		t.Fatal("expected error response for empty name")
-	}
-	if response.Error.Code != -32602 {
-		t.Errorf("expected invalid params error -32602, got %d", response.Error.Code)
-	}
-}
-
-func TestHandleSelectDatabaseHTTP_SelectError(t *testing.T) {
-	tools := &mockToolProvider{}
-	databases := &mockDatabaseProvider{
-		selectErr: errors.New("database not found"),
-	}
-	server := NewServer(tools)
-	server.SetDatabaseProvider(databases)
-
-	rpcReq := JSONRPCRequest{
-		JSONRPC: "2.0",
-		ID:      1,
-		Method:  "pgedge/selectDatabase",
-		Params: map[string]interface{}{
-			"name": "invalid",
-		},
-	}
-
-	body, _ := json.Marshal(rpcReq)
-	req := httptest.NewRequest(http.MethodPost, "/mcp/v1", bytes.NewReader(body))
-	w := httptest.NewRecorder()
-
-	server.handleHTTPRequest(w, req)
-
-	var response JSONRPCResponse
-	if err := json.NewDecoder(w.Body).Decode(&response); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-
-	// Error should be in result, not as RPC error
-	if response.Error != nil {
-		t.Fatal("expected error in result, not RPC error")
-	}
-
-	result, ok := response.Result.(map[string]interface{})
-	if !ok {
-		t.Fatal("expected result to be a map")
-	}
-	if result["success"] != false {
-		t.Errorf("expected success=false, got %v", result["success"])
-	}
-}
-
 func TestHandleNotificationsInitialized(t *testing.T) {
 	tools := &mockToolProvider{}
 	server := NewServer(tools)
@@ -1180,36 +970,23 @@ func TestHTTPConfigStruct(t *testing.T) {
 	}
 }
 
-func TestSecurityHeadersMiddleware_LinkHeader(t *testing.T) {
+func TestSecurityHeadersMiddleware_Headers(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 
 	wrapped := securityHeadersMiddleware(false)(handler)
 
-	// Link header should be present on /api/* paths
-	req := httptest.NewRequest(http.MethodGet, "/api/databases", nil)
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	w := httptest.NewRecorder()
 
 	wrapped.ServeHTTP(w, req)
 
-	link := w.Header().Get("Link")
-	expected := `</api/openapi.json>; rel="service-desc"`
-	if link != expected {
-		t.Errorf("expected Link header %q on /api/ path, got %q", expected, link)
-	}
-
-	// Link header should NOT be present on non-API paths
-	req = httptest.NewRequest(http.MethodGet, "/health", nil)
-	w = httptest.NewRecorder()
-
-	wrapped.ServeHTTP(w, req)
-
 	if link := w.Header().Get("Link"); link != "" {
-		t.Errorf("expected no Link header on /health, got %q", link)
+		t.Errorf("expected no Link header, got %q", link)
 	}
 
-	// Verify other security headers are still present on all paths
+	// Verify the security headers are present
 	if w.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Error("missing X-Content-Type-Options header")
 	}
@@ -1319,14 +1096,12 @@ func TestBuildHandler_ClientIPResolution(t *testing.T) {
 			server := NewServer(tools)
 
 			var seen string
-			handler, err := server.buildHandler(&HTTPConfig{
+			handler, err := server.buildHandlerWith(&HTTPConfig{
 				ClientIP: tt.resolver,
-				SetupHandlers: func(mux *http.ServeMux) error {
-					mux.HandleFunc("/client-ip", func(w http.ResponseWriter, r *http.Request) {
-						seen = auth.GetIPAddressFromContext(r.Context())
-					})
-					return nil
-				},
+			}, func(mux *http.ServeMux) {
+				mux.HandleFunc("/client-ip", func(w http.ResponseWriter, r *http.Request) {
+					seen = auth.GetIPAddressFromContext(r.Context())
+				})
 			})
 			if err != nil {
 				t.Fatalf("unexpected error building handler: %v", err)
@@ -1348,13 +1123,10 @@ func TestBuildHandler_PanicRecoveryReturnsJSON500(t *testing.T) {
 	tools := &mockToolProvider{}
 	server := NewServer(tools)
 
-	handler, err := server.buildHandler(&HTTPConfig{
-		SetupHandlers: func(mux *http.ServeMux) error {
-			mux.HandleFunc("/panic", func(w http.ResponseWriter, r *http.Request) {
-				panic("boom")
-			})
-			return nil
-		},
+	handler, err := server.buildHandlerWith(&HTTPConfig{}, func(mux *http.ServeMux) {
+		mux.HandleFunc("/panic", func(w http.ResponseWriter, r *http.Request) {
+			panic("boom")
+		})
 	})
 	if err != nil {
 		t.Fatalf("unexpected error building handler: %v", err)
@@ -1440,42 +1212,14 @@ func TestHandleHTTPRequest_PromptsNotSupported_Modern_Gets404(t *testing.T) {
 	}
 }
 
-func TestHandleHTTPRequest_DatabaseManagementNotSupported_Modern_Gets404(t *testing.T) {
-	tools := &mockToolProvider{}
-	server := NewServer(tools) // no SetDatabaseProvider call
-
-	body := modernRequestBody(t, "pgedge/listDatabases", nil)
-	req := httptest.NewRequest(http.MethodPost, "/mcp/v1", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("MCP-Protocol-Version", "2026-07-28")
-	req.Header.Set("Mcp-Method", "pgedge/listDatabases")
-	w := httptest.NewRecorder()
-
-	server.handleHTTPRequest(w, req)
-
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404; body: %s", w.Code, w.Body.String())
-	}
-	var resp JSONRPCResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-	if resp.Error == nil || resp.Error.Code != -32601 {
-		t.Fatalf("error = %+v, want code -32601", resp.Error)
-	}
-}
-
 func TestBuildHandler_ErrAbortHandlerNotRecovered(t *testing.T) {
 	tools := &mockToolProvider{}
 	server := NewServer(tools)
 
-	handler, err := server.buildHandler(&HTTPConfig{
-		SetupHandlers: func(mux *http.ServeMux) error {
-			mux.HandleFunc("/abort", func(w http.ResponseWriter, r *http.Request) {
-				panic(http.ErrAbortHandler)
-			})
-			return nil
-		},
+	handler, err := server.buildHandlerWith(&HTTPConfig{}, func(mux *http.ServeMux) {
+		mux.HandleFunc("/abort", func(w http.ResponseWriter, r *http.Request) {
+			panic(http.ErrAbortHandler)
+		})
 	})
 	if err != nil {
 		t.Fatalf("unexpected error building handler: %v", err)
@@ -1526,9 +1270,8 @@ func TestOAuthEndToEndThroughHTTPServer(t *testing.T) {
 	defer oa.Close()
 
 	v := &auth.Validator{
-		Users:            users,
 		OAuth:            oa,
-		Methods:          auth.Methods{APITokens: true, PasswordLogin: true, OAuth: true},
+		Methods:          auth.Methods{APITokens: true, OAuth: true},
 		ExtraPublicPaths: oauth.PublicPaths(),
 	}
 

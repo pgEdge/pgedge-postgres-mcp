@@ -14,15 +14,17 @@ PostgreSQL 14 and higher.
     **[Read the full comparison →](guide/mcp-vs-rag.md)**
 
 **[Quick Start →](guide/quickstart.md)** - Get up and running
-in minutes with your preferred client.
+in minutes with Claude Code, Claude Desktop, Cursor, or another MCP client.
+
+Upgrading from 1.x? See [Upgrading to 2.0.0](guide/upgrading-2.0.md); the
+web and command-line clients were removed in 2.0.0.
 
 **MCP Server Features**
 
 - **Natural Language to SQL** - Ask questions in plain English
 - **Read-Only Protection** - All queries execute in read-only transactions
-- **Multiple LLM Support** - Anthropic Claude, OpenAI, or Ollama (local/free)
-- **Web Interface** - Modern React-based chat UI
-- **CLI Client** - Production chat client with Anthropic prompt caching
+- **Works with any MCP client** - Claude Code, Codex, OpenCode, Claude
+  Desktop, Cursor, and others over `stdio` or HTTP
 - **Secure** - TLS, token/user authentication, read-only guardrails
 
 How the MCP server works:
@@ -52,7 +54,7 @@ For server operators and end users:
 - [Best Practices - Querying the Server](guide/querying.md)
 - [Configuration](guide/configuration.md) - All configuration options
 - [Authentication](guide/authentication.md) - Users, tokens, and access control
-- [CLI Client](guide/cli-client.md) - Command-line interface
+- [Upgrading to 2.0.0](guide/upgrading-2.0.md) - Changes from 1.x
 - [Security](guide/security.md) - Security best practices
 - [Troubleshooting](guide/troubleshooting.md) - Common issues and solutions
 
@@ -63,20 +65,19 @@ Reference Pages:
 - [Prompts](reference/prompts.md) - Guided workflow prompts
 - [Configuration Reference - Server](reference/config-examples/server.md)
 - [Configuration Reference - API Token](reference/config-examples/tokens.md)
-- [CLI Client Configuration](reference/config-examples/cli-client.md)
 
 For Developers building applications that use the MCP server:
 
 - [Overview](developers/overview.md) - Integration approaches
 - [MCP Protocol](developers/mcp-protocol.md) - Protocol details
 - [API Reference](developers/api-reference.md) - HTTP endpoints
-- [Building Chat Clients](developers/building-chat-clients.md) - Client development
+- [Client Examples](developers/client-examples.md) - Calling the server
+  from code
 
 Advanced Topics:
 
 - [Custom Prompts & Resources](advanced/custom-definitions.md) - Extend functionality
 - [Knowledgebase](advanced/knowledgebase.md) - Documentation search system
-- [LLM Proxy](advanced/llm-proxy.md) - Server-side LLM integration
 
 For project contributors:
 

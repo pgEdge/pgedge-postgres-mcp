@@ -103,32 +103,6 @@ func (m *mockPromptProvider) Execute(name string, args map[string]string) (Promp
 	}, nil
 }
 
-type mockDatabaseProvider struct {
-	databases  []DatabaseInfo
-	current    string
-	listErr    error
-	selectErr  error
-	selectFunc func(ctx context.Context, name string) error
-}
-
-func (m *mockDatabaseProvider) ListDatabases(ctx context.Context) ([]DatabaseInfo, string, error) {
-	if m.listErr != nil {
-		return nil, "", m.listErr
-	}
-	return m.databases, m.current, nil
-}
-
-func (m *mockDatabaseProvider) SelectDatabase(ctx context.Context, name string) error {
-	if m.selectFunc != nil {
-		return m.selectFunc(ctx, name)
-	}
-	if m.selectErr != nil {
-		return m.selectErr
-	}
-	m.current = name
-	return nil
-}
-
 func TestNewServer(t *testing.T) {
 	tools := &mockToolProvider{
 		tools: []Tool{{Name: "test", Description: "Test tool"}},
@@ -165,14 +139,6 @@ func TestServerSetProviders(t *testing.T) {
 		t.Error("expected prompt provider to be set")
 	}
 
-	// Test SetDatabaseProvider
-	databases := &mockDatabaseProvider{
-		databases: []DatabaseInfo{{Name: "testdb", Host: "localhost"}},
-	}
-	server.SetDatabaseProvider(databases)
-	if server.databases == nil {
-		t.Error("expected database provider to be set")
-	}
 }
 
 func TestServerConstants(t *testing.T) {
@@ -330,90 +296,6 @@ func TestScannerConstants(t *testing.T) {
 	}
 }
 
-func TestListDatabasesResponseStruct(t *testing.T) {
-	resp := ListDatabasesResponse{
-		Databases: []DatabaseInfo{
-			{Name: "db1", Host: "localhost", Port: 5432},
-			{Name: "db2", Host: "localhost", Port: 5433},
-		},
-		Current: "db1",
-	}
-
-	if len(resp.Databases) != 2 {
-		t.Errorf("expected 2 databases, got %d", len(resp.Databases))
-	}
-	if resp.Current != "db1" {
-		t.Errorf("expected current 'db1', got %q", resp.Current)
-	}
-}
-
-func TestSelectDatabaseParamsStruct(t *testing.T) {
-	params := SelectDatabaseParams{Name: "testdb"}
-	if params.Name != "testdb" {
-		t.Errorf("expected name 'testdb', got %q", params.Name)
-	}
-}
-
-func TestSelectDatabaseResponseStruct(t *testing.T) {
-	// Success response
-	success := SelectDatabaseResponse{
-		Success: true,
-		Current: "testdb",
-		Message: "Switched to database",
-	}
-	if !success.Success {
-		t.Error("expected success=true")
-	}
-	if success.Current != "testdb" {
-		t.Errorf("expected current 'testdb', got %q", success.Current)
-	}
-	if success.Message != "Switched to database" {
-		t.Errorf("expected message 'Switched to database', got %q", success.Message)
-	}
-
-	// Error response
-	errResp := SelectDatabaseResponse{
-		Success: false,
-		Error:   "database not found",
-	}
-	if errResp.Success {
-		t.Error("expected success=false")
-	}
-	if errResp.Error != "database not found" {
-		t.Errorf("expected error 'database not found', got %q", errResp.Error)
-	}
-}
-
-func TestDatabaseInfoStruct(t *testing.T) {
-	info := DatabaseInfo{
-		Name:     "testdb",
-		Host:     "localhost",
-		Port:     5432,
-		Database: "mydb",
-		User:     "user",
-		SSLMode:  "disable",
-	}
-
-	if info.Name != "testdb" {
-		t.Errorf("expected name 'testdb', got %q", info.Name)
-	}
-	if info.Host != "localhost" {
-		t.Errorf("expected host 'localhost', got %q", info.Host)
-	}
-	if info.Port != 5432 {
-		t.Errorf("expected port 5432, got %d", info.Port)
-	}
-	if info.Database != "mydb" {
-		t.Errorf("expected database 'mydb', got %q", info.Database)
-	}
-	if info.User != "user" {
-		t.Errorf("expected user 'user', got %q", info.User)
-	}
-	if info.SSLMode != "disable" {
-		t.Errorf("expected sslmode 'disable', got %q", info.SSLMode)
-	}
-}
-
 // Test mock providers work correctly
 func TestMockToolProvider(t *testing.T) {
 	provider := &mockToolProvider{
@@ -532,52 +414,6 @@ func TestMockPromptProvider(t *testing.T) {
 	}
 	if result.Description != "Custom prompt" {
 		t.Errorf("expected description 'Custom prompt', got %q", result.Description)
-	}
-}
-
-func TestMockDatabaseProvider(t *testing.T) {
-	provider := &mockDatabaseProvider{
-		databases: []DatabaseInfo{
-			{Name: "db1", Host: "localhost", Port: 5432},
-			{Name: "db2", Host: "localhost", Port: 5433},
-		},
-		current: "db1",
-	}
-
-	// Test ListDatabases
-	databases, current, err := provider.ListDatabases(context.Background())
-	if err != nil {
-		t.Errorf("unexpected error: %v", err)
-	}
-	if len(databases) != 2 {
-		t.Errorf("expected 2 databases, got %d", len(databases))
-	}
-	if current != "db1" {
-		t.Errorf("expected current 'db1', got %q", current)
-	}
-
-	// Test SelectDatabase
-	err = provider.SelectDatabase(context.Background(), "db2")
-	if err != nil {
-		t.Errorf("unexpected error: %v", err)
-	}
-	if provider.current != "db2" {
-		t.Errorf("expected current to be 'db2', got %q", provider.current)
-	}
-
-	// Test ListDatabases with error
-	provider.listErr = errors.New("connection failed")
-	_, _, err = provider.ListDatabases(context.Background())
-	if err == nil {
-		t.Error("expected error")
-	}
-
-	// Test SelectDatabase with error
-	provider.listErr = nil
-	provider.selectErr = errors.New("database not found")
-	err = provider.SelectDatabase(context.Background(), "invalid")
-	if err == nil {
-		t.Error("expected error")
 	}
 }
 

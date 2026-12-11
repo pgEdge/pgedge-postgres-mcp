@@ -63,6 +63,10 @@ func (rc *ReloadableConfig) Reload() error {
 		return fmt.Errorf("invalid configuration: %w", err)
 	}
 
+	for _, w := range newConfig.Warnings {
+		fmt.Fprintf(os.Stderr, "WARNING: %s\n", w)
+	}
+
 	// Log what settings require restart (won't be applied)
 	rc.logRestartRequiredSettings(newConfig)
 
@@ -121,13 +125,7 @@ func (rc *ReloadableConfig) logRestartRequiredSettings(newConfig *Config) {
 		fmt.Fprintf(os.Stderr, "  WARNING: trace_file changed - requires restart\n")
 	}
 
-	// LLM/embedding provider changes are logged (may work but connections need reset)
-	if old.LLM.Provider != newConfig.LLM.Provider {
-		fmt.Fprintf(os.Stderr, "  NOTE: llm.provider changed to %s\n", newConfig.LLM.Provider)
-	}
-	if old.LLM.Model != newConfig.LLM.Model {
-		fmt.Fprintf(os.Stderr, "  NOTE: llm.model changed to %s\n", newConfig.LLM.Model)
-	}
+	// Embedding provider changes are logged (may work but connections need reset)
 	if old.Embedding.Provider != newConfig.Embedding.Provider {
 		fmt.Fprintf(os.Stderr, "  NOTE: embedding.provider changed to %s\n", newConfig.Embedding.Provider)
 	}

@@ -19,43 +19,8 @@ This document catalogs all available MCP tools, their purposes, authorization re
 
 ## 1. Authentication Tools
 
-### authenticate_user
-
-**Purpose:** Authenticate a user and obtain a session token
-
-**Authorization:** None required (public endpoint)
-
-**Input Schema:**
-```json
-{
-    "username": "string (required)",
-    "password": "string (required)"
-}
-```
-
-**Handler:** `handleAuthenticateUser()`
-
-**Implementation Details:**
-- Queries `user_accounts` table for username
-- Verifies password hash using `usermgmt.HashPassword()`
-- Checks password expiry if set
-- Generates session token via `usermgmt.GenerateToken()`
-- Creates session in `user_sessions` table with 24-hour expiration
-- Returns session token to client
-
-**Success Response:**
-```json
-{
-    "content": [{
-        "type": "text",
-        "text": "Authentication successful. Session token: <token>\nExpires at: <timestamp>"
-    }]
-}
-```
-
-**Common Errors:**
-- Invalid username or password
-- Password has expired
+The `authenticate_user` tool was removed in 2.0; clients authenticate
+with an API token or an OAuth access token instead.
 
 ---
 

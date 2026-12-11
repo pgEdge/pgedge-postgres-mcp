@@ -24,7 +24,7 @@ func (f fakeOAuth) ValidateAccessToken(t string) (string, string, bool) {
 }
 func (f fakeOAuth) Issuer() string { return "https://mcp.example.com" }
 
-func newValidator(t *testing.T) (*Validator, string, string) {
+func newValidator(t *testing.T) (*Validator, string) {
 	t.Helper()
 	ts := &TokenStore{Tokens: map[string]*Token{}}
 	apiTok, err := GenerateToken()
@@ -34,24 +34,13 @@ func newValidator(t *testing.T) (*Validator, string, string) {
 	if err := ts.AddToken("t1", HashToken(apiTok), "test", nil, ""); err != nil {
 		t.Fatal(err)
 	}
-	us := InitializeUserStore()
-	if err := us.AddUser("alice", "pw", ""); err != nil {
-		t.Fatal(err)
-	}
-	sess, _, err := us.AuthenticateUser("alice", "pw", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := &Validator{Tokens: ts, Users: us, OAuth: fakeOAuth{tokens: map[string]string{"oa1": "bob"}}, Methods: Methods{true, true, true}}
-	return v, apiTok, sess
+	v := &Validator{Tokens: ts, OAuth: fakeOAuth{tokens: map[string]string{"oa1": "bob"}}, Methods: Methods{APITokens: true, OAuth: true}}
+	return v, apiTok
 }
 
 func TestValidateEachKind(t *testing.T) {
-	v, apiTok, sess := newValidator(t)
+	v, apiTok := newValidator(t)
 	if id, err := v.Validate(apiTok); err != nil || id.Kind != IdentityAPIToken || id.Username != "" {
-		t.Fatal(id, err)
-	}
-	if id, err := v.Validate(sess); err != nil || id.Kind != IdentitySession || id.Username != "alice" {
 		t.Fatal(id, err)
 	}
 	if id, err := v.Validate("oa1"); err != nil || id.Kind != IdentityOAuth || id.Username != "bob" || id.TokenHash != HashToken("oa1") {
@@ -63,16 +52,12 @@ func TestValidateEachKind(t *testing.T) {
 }
 
 func TestValidateHonoursToggles(t *testing.T) {
-	v, apiTok, sess := newValidator(t)
-	v.Methods = Methods{APITokens: false, PasswordLogin: true, OAuth: true}
+	v, apiTok := newValidator(t)
+	v.Methods = Methods{APITokens: false, OAuth: true}
 	if _, err := v.Validate(apiTok); err == nil {
 		t.Fatal("api token accepted when disabled")
 	}
-	v.Methods = Methods{APITokens: true, PasswordLogin: false, OAuth: true}
-	if _, err := v.Validate(sess); err == nil {
-		t.Fatal("session accepted when disabled")
-	}
-	v.Methods = Methods{APITokens: true, PasswordLogin: true, OAuth: false}
+	v.Methods = Methods{APITokens: true, OAuth: false}
 	if _, err := v.Validate("oa1"); err == nil {
 		t.Fatal("oauth accepted when disabled")
 	}

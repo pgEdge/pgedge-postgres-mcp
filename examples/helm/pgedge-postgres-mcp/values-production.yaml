@@ -1,0 +1,41 @@
+# Production configuration example
+# Usage: helm install pgedge-postgres-mcp ./pgedge-postgres-mcp -f values-production.yaml
+#
+# The server runs as a single replica whatever these values say; see the
+# chart's README for why. Supply the secrets at install time rather than
+# keeping them in this file, for example with --set or a values file held
+# in your secrets manager.
+
+server:
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+    requests:
+      cpu: 1000m
+      memory: 1Gi
+
+  persistence:
+    enabled: true
+    size: 5Gi
+    storageClass: fast-ssd
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "90"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "90"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "90"
+    nginx.ingress.kubernetes.io/rate-limit: "100"
+  hosts:
+    - host: mcp.production.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: pgedge-postgres-mcp-production-tls
+      hosts:
+        - mcp.production.example.com

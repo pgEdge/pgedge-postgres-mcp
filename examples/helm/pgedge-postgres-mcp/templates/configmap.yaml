@@ -1,0 +1,95 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "pgedge-postgres-mcp.fullname" . }}-server-config
+  labels:
+    {{- include "pgedge-postgres-mcp.labels" . | nindent 4 }}
+data:
+  # The server reads this file through -config; the deployment passes the
+  # path explicitly. The database password is not here: it comes from the
+  # chart's secret through PGEDGE_DB_PASSWORD.
+  postgres-mcp.yaml: |
+    # pgEdge Postgres MCP Server - Server Configuration
+    databases:
+      - name: {{ .Values.server.database.name | quote }}
+        host: {{ .Values.server.database.host | quote }}
+        port: {{ .Values.server.database.port }}
+        database: {{ .Values.server.database.database | quote }}
+        user: {{ .Values.server.database.user | quote }}
+        sslmode: {{ .Values.server.database.sslmode | quote }}
+        allow_writes: {{ .Values.server.database.allowWrites }}
+
+    # The token and user files and the authentication database live here,
+    # on the chart's data volume.
+    data_dir: {{ include "pgedge-postgres-mcp.dataDir" . }}
+
+    http:
+      enabled: true
+      address: ":8080"
+      auth:
+        enabled: true
+        token_file: {{ include "pgedge-postgres-mcp.dataDir" . }}/tokens.json
+        user_file: {{ include "pgedge-postgres-mcp.dataDir" . }}/users.json
+        max_failed_attempts_before_lockout: 5
+        rate_limit_window_minutes: 15
+        rate_limit_max_attempts: 10
+        {{- with .Values.server.oauth.issuer }}
+        oauth:
+          issuer: {{ . | quote }}
+          {{- with $.Values.server.oauth.allowedRedirectUris }}
+          allowed_redirect_uris:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+        {{- end }}
+      # The ingress controller is the peer on every connection. With
+      # server.clientIp.trustedProxies set to the networks it connects
+      # from, the server reads X-Forwarded-For from the right, skipping
+      # trusted hops, so rate limiting and logs see the caller. Left empty,
+      # the server uses the connection's peer, which is the controller.
+      client_ip:
+      {{- if .Values.server.clientIp.trustedProxies }}
+        source: header
+        header: {{ .Values.server.clientIp.header }}
+        trusted_proxies:
+          {{- toYaml .Values.server.clientIp.trustedProxies | nindent 10 }}
+      {{- else }}
+        source: socket
+      {{- end }}
+      # Requests that carry an Origin header are refused unless the origin
+      # is loopback or listed here. The chart lists each ingress host, as
+      # https when the ingress has TLS for it, plus any extra origins in
+      # server.allowedOrigins.
+      {{- $origins := list }}
+      {{- if .Values.ingress.enabled }}
+      {{- $tlsHosts := list }}
+      {{- range .Values.ingress.tls }}
+      {{- $tlsHosts = concat $tlsHosts (.hosts | default list) }}
+      {{- end }}
+      {{- range .Values.ingress.hosts }}
+      {{- $origins = append $origins (printf "%s://%s" (ternary "https" "http" (has .host $tlsHosts)) .host) }}
+      {{- end }}
+      {{- end }}
+      {{- $origins = concat $origins (.Values.server.allowedOrigins | default list) | uniq }}
+      {{- with $origins }}
+      allowed_origins:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+
+    {{- if .Values.server.knowledgebase.enabled }}
+
+    knowledgebase:
+      enabled: true
+      database_path: /usr/share/pgedge/nla-kb/kb.db
+      {{- /* Searches must embed queries with the provider and model that
+             built the knowledgebase; the server's own default is Ollama on
+             localhost, which no pod provides. */}}
+      {{- with .Values.server.knowledgebase.embedding }}
+      embedding_provider: {{ required "server.knowledgebase.embedding.provider is required when the knowledgebase is enabled" .provider | quote }}
+      {{- with .model }}
+      embedding_model: {{ . | quote }}
+      {{- end }}
+      {{- with .ollamaUrl }}
+      embedding_ollama_url: {{ . | quote }}
+      {{- end }}
+      {{- end }}
+    {{- end }}

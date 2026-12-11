@@ -20,6 +20,15 @@ import (
 	"pgedge-postgres-mcp/internal/authdb"
 )
 
+const testPassword = "correct-horse-battery"
+
+func mustAdd(t *testing.T, us *UserStore, name string) {
+	t.Helper()
+	if err := us.AddUser(name, testPassword, "test"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // savedUsers writes a users file holding the named users, all with
 // testPassword, and returns its path along with the store that wrote it.
 func savedUsers(t *testing.T, names ...string) (string, *UserStore) {

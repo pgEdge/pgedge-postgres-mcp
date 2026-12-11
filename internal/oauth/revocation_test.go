@@ -84,7 +84,7 @@ func issueTokenPair(t *testing.T, ts *testServer) (cid string, tr tokenResponse)
 
 // TestAccessTokenRefusedOnceSubjectIsInactive covers the finding that
 // disabling or deleting a user left its OAuth access tokens working
-// until they expired, whilst a session token for the same account was
+// until they expired, whilst the account's other credentials were
 // refused on the very next request.
 func TestAccessTokenRefusedOnceSubjectIsInactive(t *testing.T) {
 	subjects := newActiveSubjects("alice")
@@ -251,9 +251,9 @@ func TestDeleteFamilyReportsAccessTokenHashes(t *testing.T) {
 }
 
 // TestRegistrationDoesNotSpendTheLoginBudget covers the finding that ten
-// unauthenticated registrations locked every user out of password
-// login, because registration metered itself on the limiter that also
-// gates the login form, authenticate_user and /api/user/info.
+// unauthenticated registrations locked every user out of signing
+// in, because registration metered itself on the limiter that also
+// gates the login form.
 func TestRegistrationDoesNotSpendTheLoginBudget(t *testing.T) {
 	login := auth.NewRateLimiter(1, 3)
 	t.Cleanup(login.Stop)
@@ -287,7 +287,7 @@ func TestRegistrationDoesNotSpendTheLoginBudget(t *testing.T) {
 // TestRevokeFailuresDoNotSpendTheLoginBudget covers the finding that
 // /oauth/revoke still recorded its failures on the login limiter after
 // registration and the device request had moved off it, so ten empty
-// POSTs to it locked password login out for the sending address.
+// POSTs to it locked the login form out for the sending address.
 func TestRevokeFailuresDoNotSpendTheLoginBudget(t *testing.T) {
 	login := auth.NewRateLimiter(1, 3)
 	t.Cleanup(login.Stop)

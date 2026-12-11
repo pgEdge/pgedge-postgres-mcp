@@ -1,14 +1,13 @@
 # -------------------------------------------------------------------------
 #
-# pgEdge Natural Language Agent (pgedge-postgres-mcp)
+# pgEdge Postgres MCP Server (pgedge-postgres-mcp)
 #
 # Release pipeline (in-repo packaging, mirrors pgedge-ai-kb / ai-dba-workbench):
-#   1. Build the Web UI (npm) and the Go binaries (server + cli, amd64 + arm64)
-#      via GoReleaser; the server embeds web/dist.
+#   1. Build the Go server binaries (amd64 + arm64) via GoReleaser.
 #   2. Create the GitHub release with all tarballs (tag pushes only).
 #   3. Build RPMs (almalinux 9/10, amd64+arm64) and DEBs (jammy / noble /
 #      bookworm / trixie, amd64+arm64) via pgedge-builder-action.
-#      Package cells stage the server/cli/web tarballs from workflow artifacts
+#      Package cells stage the server tarball from workflow artifacts
 #      (release-artifacts/), so they run in parallel with the release job and
 #      work under simulate_tag on branches.
 #   4. Push RPMs to dnf.pgedge.com and DEBs to apt.pgedge.com (one batched
@@ -138,76 +137,11 @@ jobs:
                   echo "Routed suffix '$SUFFIX' → repo_type=$repo_type"
 
     # =========================================================================
-    # Web UI build (architecture-independent). Uploads:
-    #   * web-dist     — raw dist/ embedded into the Go server binary
-    #   * web-archive  — web.tar.gz (dist/ + README.md + LICENSE.md) consumed
-    #                    by the release job and the package cells
-    # =========================================================================
-    build-web:
-        name: Build Web UI
-        runs-on: ubuntu-latest
-        steps:
-            - name: Checkout code
-              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  fetch-depth: 0
-
-            - name: Set up Node.js
-              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-              with:
-                  node-version: '26'
-                  # Only cache on real tag builds — a workflow_dispatch test
-                  # run on an arbitrary branch shouldn't write to the shared
-                  # dependency cache.
-                  cache: ${{ github.ref_type == 'tag' && 'npm' || '' }}
-                  cache-dependency-path: web/package-lock.json
-
-            - name: Install Node.js dependencies
-              run: cd web && npm ci
-
-            - name: Build Web UI
-              run: |
-                  cd web
-                  npm run build
-                  ls -la dist/
-
-            - name: Verify Web UI build
-              run: |
-                  test -d web/dist || { echo "Error: web/dist not found"; exit 1; }
-                  test -f web/dist/index.html || { echo "Error: web/dist/index.html not found"; exit 1; }
-                  echo "Web UI build successful"
-
-            - name: Create Web UI archive (dist/ + README.md + LICENSE.md)
-              run: |
-                  set -euo pipefail
-                  mkdir -p webstage/dist
-                  cp -r web/dist/. webstage/dist/
-                  cp web/README.md webstage/README.md
-                  cp LICENSE.md webstage/LICENSE.md
-                  tar -czf web.tar.gz -C webstage .
-                  echo "web.tar.gz contents:"; tar -tzf web.tar.gz | head || true
-
-            - name: Upload Web UI dist (for Go embed)
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: web-dist
-                  path: web/dist/
-                  retention-days: 1
-
-            - name: Upload Web UI archive (for packaging + release)
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: web-archive
-                  path: web.tar.gz
-                  retention-days: 1
-
-    # =========================================================================
     # Go binaries — x86_64
     # =========================================================================
     build-amd64:
         name: Build x86_64
         runs-on: ubuntu-latest
-        needs: build-web
         steps:
             - name: Checkout code
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -226,18 +160,9 @@ jobs:
                   # dependency cache.
                   cache: ${{ github.ref_type == 'tag' }}
 
-            - name: Download Web UI artifact
-              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-              with:
-                  name: web-dist
-                  path: web/dist
-
-            - name: Verify Web UI downloaded
-              run: ls -la web/dist/
-
             - name: Run Go unit tests
               run: |
-                  go test -v ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/crypto/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./internal/chat/... ./internal/search/... ./internal/prompts/... ./internal/conversations/...
+                  go test -v ./cmd/... ./internal/...
 
             - name: Run GoReleaser (amd64 only)
               uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
@@ -269,7 +194,6 @@ jobs:
     build-arm64:
         name: Build ARM64
         runs-on: ubuntu-24.04-arm
-        needs: build-web
         steps:
             - name: Checkout code
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -288,18 +212,9 @@ jobs:
                   # dependency cache.
                   cache: ${{ github.ref_type == 'tag' }}
 
-            - name: Download Web UI artifact
-              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-              with:
-                  name: web-dist
-                  path: web/dist
-
-            - name: Verify Web UI downloaded
-              run: ls -la web/dist/
-
             - name: Run Go unit tests
               run: |
-                  go test -v ./internal/mcp/... ./internal/auth/... ./internal/config/... ./internal/crypto/... ./internal/database/... ./internal/resources/... ./internal/tools/... ./internal/chat/... ./internal/search/... ./internal/prompts/... ./internal/conversations/...
+                  go test -v ./cmd/... ./internal/...
 
             - name: Run GoReleaser (arm64 only)
               uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
@@ -331,7 +246,7 @@ jobs:
     release:
         name: Create Release
         runs-on: ubuntu-latest
-        needs: [build-web, build-amd64, build-arm64]
+        needs: [build-amd64, build-arm64]
         if: github.ref_type == 'tag'
         permissions:
             contents: write
@@ -348,17 +263,9 @@ jobs:
                   name: release-artifacts-arm64
                   path: dist/
 
-            - name: Download Web UI archive
-              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-              with:
-                  name: web-archive
-                  path: web-archive
-
             - name: Assemble release assets
               run: |
                   set -euo pipefail
-                  ver="${GITHUB_REF_NAME#v}"
-                  cp "web-archive/web.tar.gz" "dist/pgedge-nla-web_${ver}_noarch.tar.gz"
                   cd dist
                   echo "Release assets:"; ls -lh
                   sha256sum *.tar.gz *.zip > checksums.txt
@@ -381,16 +288,15 @@ jobs:
 
     # =========================================================================
     # RPM build matrix — one cell per (EL major, arch). Produces arch-specific
-    # server + cli RPMs plus the noarch web RPM.
+    # server RPMs.
     # =========================================================================
     package-rpm:
         name: Package RPM (${{ matrix.image }} ${{ matrix.arch }})
-        needs: [detect-matrix, determine-repo-type, build-web, build-amd64, build-arm64]
+        needs: [detect-matrix, determine-repo-type, build-amd64, build-arm64]
         if: |
             always() &&
             needs.determine-repo-type.result == 'success' &&
             needs.detect-matrix.result == 'success' &&
-            needs.build-web.result == 'success' &&
             needs.build-amd64.result == 'success' &&
             needs.build-arm64.result == 'success' &&
             needs.detect-matrix.outputs.has_rpm == 'true'
@@ -424,18 +330,12 @@ jobs:
                   name: release-artifacts-${{ matrix.arch }}
                   path: go-dist
 
-            - name: Download Web UI archive
-              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-              with:
-                  name: web-archive
-                  path: web-archive
-
             - name: Stage release-artifacts/ for the build container
               env:
                   ARCH: ${{ matrix.arch }}
               run: |
                   set -euo pipefail
-                  # build-rpm.sh prepare() prefers ./release-artifacts/{server,cli,web}.tar.gz
+                  # build-rpm.sh prepare() prefers ./release-artifacts/server.tar.gz
                   # over wget'ing from the GitHub release. GoReleaser names linux
                   # archives with the x86_64 / arm64 token; map matrix.arch to it.
                   case "$ARCH" in
@@ -445,10 +345,8 @@ jobs:
                   esac
                   mkdir -p release-artifacts
                   cp go-dist/pgedge-postgres-mcp-server_*_linux_${tok}.tar.gz release-artifacts/server.tar.gz
-                  cp go-dist/pgedge-postgres-mcp-cli_*_linux_${tok}.tar.gz    release-artifacts/cli.tar.gz
-                  cp web-archive/web.tar.gz                                   release-artifacts/web.tar.gz
                   ls -la release-artifacts/
-                  rm -rf go-dist web-archive
+                  rm -rf go-dist
 
             - name: Checkout pgEdge action repos
               env:
@@ -587,16 +485,15 @@ jobs:
 
     # =========================================================================
     # DEB build matrix — one cell per (distro, arch). Produces arch-specific
-    # server + cli DEBs plus the Architecture: all web DEB.
+    # server DEBs.
     # =========================================================================
     package-deb:
         name: Package DEB (${{ matrix.image }} ${{ matrix.arch }})
-        needs: [detect-matrix, determine-repo-type, build-web, build-amd64, build-arm64]
+        needs: [detect-matrix, determine-repo-type, build-amd64, build-arm64]
         if: |
             always() &&
             needs.determine-repo-type.result == 'success' &&
             needs.detect-matrix.result == 'success' &&
-            needs.build-web.result == 'success' &&
             needs.build-amd64.result == 'success' &&
             needs.build-arm64.result == 'success' &&
             needs.detect-matrix.outputs.has_deb == 'true'
@@ -630,12 +527,6 @@ jobs:
                   name: release-artifacts-${{ matrix.arch }}
                   path: go-dist
 
-            - name: Download Web UI archive
-              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-              with:
-                  name: web-archive
-                  path: web-archive
-
             - name: Stage release-artifacts/ for the build container
               env:
                   ARCH: ${{ matrix.arch }}
@@ -648,10 +539,8 @@ jobs:
                   esac
                   mkdir -p release-artifacts
                   cp go-dist/pgedge-postgres-mcp-server_*_linux_${tok}.tar.gz release-artifacts/server.tar.gz
-                  cp go-dist/pgedge-postgres-mcp-cli_*_linux_${tok}.tar.gz    release-artifacts/cli.tar.gz
-                  cp web-archive/web.tar.gz                                   release-artifacts/web.tar.gz
                   ls -la release-artifacts/
-                  rm -rf go-dist web-archive
+                  rm -rf go-dist
 
             - name: Checkout pgEdge action repos
               env:

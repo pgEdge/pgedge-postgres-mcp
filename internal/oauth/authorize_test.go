@@ -18,6 +18,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"pgedge-postgres-mcp/internal/config"
 )
 
 const goodChallenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
@@ -169,5 +171,45 @@ func TestAuthorizeLoopbackAnyPort(t *testing.T) {
 	rec := loginForm(t, ts, cid, "http://127.0.0.1:49152/callback", "alice", "correct horse")
 	if rec.Code != 302 {
 		t.Fatal(rec.Code, rec.Body.String())
+	}
+}
+
+// TestAuthorizeRedirectMustStillBeAllowed covers registrations that
+// outlive the allow-list: a client persisted by 1.x with the web
+// client's /oauth/callback address, and a client registered before the
+// operator narrowed allowed_redirect_uris. Both are refused without a
+// redirect, whilst a URI on both lists still works.
+func TestAuthorizeRedirectMustStillBeAllowed(t *testing.T) {
+	const claude = "https://claude.ai/api/mcp/auth_callback"
+	for _, tc := range []struct {
+		name       string
+		registered []string
+		allowed    []string
+		redirect   string
+		wantOK     bool
+	}{
+		{"on both lists", []string{claude}, config.DefaultAllowedRedirectURIs, claude, true},
+		{"1.x web client callback", []string{"https://mcp.example.com/oauth/callback"}, config.DefaultAllowedRedirectURIs, "https://mcp.example.com/oauth/callback", false},
+		{"allow-list narrowed", []string{claude, "http://127.0.0.1/callback"}, []string{"http://127.0.0.1/callback"}, claude, false},
+		{"loopback port still matches both", []string{"http://127.0.0.1/callback"}, []string{"http://127.0.0.1/callback"}, "http://127.0.0.1:49152/callback", true},
+		{"no registered URIs falls back to the allow-list", nil, config.DefaultAllowedRedirectURIs, claude, true},
+		{"no registered URIs and not allowed", nil, config.DefaultAllowedRedirectURIs, "https://evil.example.com/cb", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := newTestServer(t, func(o *Options) { o.Config.AllowedRedirectURIs = tc.allowed })
+			if err := ts.store.PutClient(&Client{ID: "persisted", RedirectURIs: tc.registered, CreatedAt: ts.now, LastUsed: ts.now}); err != nil {
+				t.Fatal(err)
+			}
+			rec := ts.do("GET", AuthorizePath+"?"+authorizeQuery("persisted", tc.redirect).Encode(), "", "")
+			if tc.wantOK {
+				if rec.Code != 200 {
+					t.Fatalf("want login page, got %d %s", rec.Code, rec.Body)
+				}
+				return
+			}
+			if rec.Code != 400 || rec.Header().Get("Location") != "" {
+				t.Fatalf("want 400 without redirect, got %d %v", rec.Code, rec.Header())
+			}
+		})
 	}
 }

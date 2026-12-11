@@ -1,6 +1,9 @@
 # Embedding Provider Configurations
 
-The server supports generating embeddings from text using four providers: OpenAI (cloud-based), Voyage AI (cloud-based), Google Gemini (cloud-based), or Ollama (local, self-hosted). This enables you to convert natural language queries into vector embeddings for semantic search.
+The server supports generating embeddings from text using four providers:
+OpenAI (cloud-based), Voyage AI (cloud-based), Google Gemini (cloud-based), or
+Ollama (local, self-hosted). This enables you to convert natural language
+queries into vector embeddings for semantic search.
 
 ## Configuration File
 
@@ -133,8 +136,7 @@ The prefixed version takes priority if both are set.
 
 ### Using Gemini (Cloud Embeddings)
 
-**Advantages**: High quality, large vectors, shares a key with the Gemini
-LLM provider
+**Advantages**: High quality, large vectors
 
 **Configuration**:
 
@@ -186,9 +188,7 @@ API keys are loaded in the following priority order (highest to lowest):
    instead)
 
 **Note**: Both `PGEDGE_GEMINI_API_KEY` and `GEMINI_API_KEY` are supported.
-The prefixed version takes priority if both are set. The embedding and LLM
-providers read the same key variables, so a single Gemini key drives both
-chat and embeddings.
+The prefixed version takes priority if both are set.
 
 ### Using Ollama (Local Embeddings)
 
@@ -224,7 +224,8 @@ curl http://localhost:11434/api/tags
 
 ### Database Operation Logging
 
-To debug database connections, metadata loading, and queries, enable structured logging:
+To debug database connections, metadata loading, and queries, enable structured
+logging:
 
 ```bash
 # Set log level
@@ -238,8 +239,10 @@ export PGEDGE_DB_LOG_LEVEL="trace"   # Very detailed: full queries, row counts, 
 
 **Log Levels**:
 
-- `info` (recommended): Logs connections, metadata loading, queries with success/failure and timing
-- `debug`: Adds pool configuration, schema/table/column counts, and detailed query information
+- `info` (recommended): Logs connections, metadata loading, queries with
+  success/failure and timing
+- `debug`: Adds pool configuration, schema/table/column counts, and detailed
+  query information
 - `trace`: Adds full query text, arguments, and row counts
 
 **Example Output (info level)**:
@@ -250,40 +253,11 @@ export PGEDGE_DB_LOG_LEVEL="trace"   # Very detailed: full queries, row counts, 
 [DATABASE] [INFO] Query succeeded: query=SELECT * FROM users WHERE id = $1, row_count=1, duration=5ms
 ```
 
-### Embedding Generation Logging
-
-To debug embedding API calls and rate limits, enable structured logging:
-
-```bash
-# Set log level
-export PGEDGE_LLM_LOG_LEVEL="info"    # Basic info: API calls, errors, token usage
-export PGEDGE_LLM_LOG_LEVEL="debug"   # Detailed: text length, dimensions, timing, models
-export PGEDGE_LLM_LOG_LEVEL="trace"   # Very detailed: full request/response details
-
-# Run the server
-./bin/pgedge-postgres-mcp
-```
-
-**Log Levels**:
-
-- `info` (recommended): Logs API calls with success/failure, timing, dimensions, token usage, and rate limit errors
-- `debug`: Adds text length, API URLs, and provider initialization
-- `trace`: Adds request text previews and full response details
-
-**Example Output (info level)**:
-
-```
-[LLM] [INFO] Provider initialized: provider=ollama, model=nomic-embed-text, base_url=http://localhost:11434
-[LLM] [INFO] API call succeeded: provider=ollama, model=nomic-embed-text, text_length=245, dimensions=768, duration=156ms
-[LLM] [INFO] LLM call succeeded: provider=anthropic, model=claude-3-5-sonnet-20241022, operation=chat, input_tokens=100, output_tokens=50, total_tokens=150, duration=1.2s
-[LLM] [INFO] RATE LIMIT ERROR: provider=voyage, model=voyage-3-lite, status_code=429, response={"error":...}
-```
-
 ### Creating a Configuration File
 
 ```bash
 # Copy the example to the binary directory
-cp configs/postgres-mcp.yaml.example bin/postgres-mcp.yaml
+cp examples/pgedge-postgres-mcp-http.yaml.example bin/postgres-mcp.yaml
 
 # Edit with your settings
 vim bin/postgres-mcp.yaml

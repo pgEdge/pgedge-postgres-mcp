@@ -4,6 +4,10 @@ This document identifies code locations that require careful security review.
 
 ## Critical Risk Areas
 
+Since 2.0 the server has no bundled clients, no REST `/api` endpoints and
+no password-login sessions. The HTTP surface is `/mcp/v1`, `/health`, and
+the OAuth endpoints under `/.well-known/` and `/oauth/`.
+
 ### Authentication (`/internal/auth/`)
 
 **Risk Level: CRITICAL**
@@ -12,54 +16,80 @@ Files requiring security focus:
 
 | File | Security Concern |
 |------|------------------|
-| `tokens.go` | Token generation, validation, timing attacks |
-| `sessions.go` | Session fixation, expiration, hijacking |
-| `middleware.go` | Authentication bypass, header injection |
-| `rbac.go` | Privilege escalation, authorization bypass |
+| `auth.go` | API token generation, hashing, expiry, token file reload |
+| `users.go` | bcrypt hashing, lockout, username enumeration timing |
+| `validator.go` | Which credential kinds are accepted, in what order |
+| `middleware.go` | Authentication bypass, public paths, 401 challenge |
+| `access.go` | Per-token and per-user database access |
+| `client_ip.go` | Trusted proxy handling for the client IP address |
+| `rate_limiter.go` | Brute force limits per client IP address |
+| `fingerprints.go` | OAuth revocation after password or user changes |
 
 **Review checklist:**
 
 - [ ] Token generation uses crypto/rand
-- [ ] Token comparison is constant-time
-- [ ] Session expiration is enforced
+- [ ] Tokens are stored and looked up only as hashes
+- [ ] Token expiry is enforced
 - [ ] Failed auth attempts are rate-limited
-- [ ] Error messages don't leak user existence
+- [ ] Error messages and timing don't leak user existence
+- [ ] Removed `/api` paths need a token like any other path, never public
+
+### OAuth Authorisation Server (`/internal/oauth/`)
+
+**Risk Level: CRITICAL**
+
+| File | Security Concern |
+|------|------------------|
+| `authorize.go` | Redirect URI validation, open redirects, CSRF |
+| `redirect.go` | Exact redirect URI matching rules |
+| `register.go` | Dynamic client registration limits |
+| `token.go` | PKCE, code replay, refresh token rotation and reuse |
+| `device.go` | Device grant and verification form |
+| `persist_sqlite.go` | Hashed token persistence in `auth.db` |
+| `login_page.go` | Operator-supplied template and image files |
+
+**Review checklist:**
+
+- [ ] A redirect URI must match the client's registration and the
+      current `allowed_redirect_uris`
+- [ ] Untrusted client or redirect errors never redirect the browser
+- [ ] PKCE `S256` is mandatory
+- [ ] Codes and refresh tokens are single-use; replay revokes the family
 
 ### SQL Execution (`/internal/tools/`)
 
 **Risk Level: CRITICAL**
 
-Any tool that executes SQL queries:
-
-| Tool | Security Concern |
+| File | Security Concern |
 |------|------------------|
-| `query_execute` | SQL injection, data exfiltration |
-| `query_explain` | Information disclosure |
-| Connection tools | Credential handling |
+| `query_database.go` | Arbitrary SQL by design; row limits |
+| `readonly_guard.go` | Read-only enforcement for `allow_writes: false` |
+| `count_rows.go` | `where` parameter filtering |
+| `execute_explain.go` | Information disclosure |
+| `custom_tool.go` | Operator-defined SQL tools |
+| `database_switching.go` | Access checks when changing database |
 
 **Review checklist:**
 
-- [ ] All queries use parameterization
-- [ ] User input is never concatenated into SQL
-- [ ] Query results are filtered by authorization
+- [ ] Identifier and value inputs use quoting or parameters
+- [ ] Read-only checks cover quoted identifiers and nested SQL
+- [ ] Database access is filtered by `internal/auth/access.go`
 - [ ] Sensitive data is not logged
 
-### Database Operations (`/internal/database/`)
+### Database Connections (`/internal/database/`)
 
 **Risk Level: HIGH**
 
 | File | Security Concern |
 |------|------------------|
-| `connections.go` | Credential storage, encryption |
-| `users.go` | Password handling, user enumeration |
-| `tokens.go` | Token storage, lookup timing |
+| `client_manager.go` | Per-token connection isolation |
+| `connection.go` | Connection strings and credentials |
 
 **Review checklist:**
 
-- [ ] Passwords are properly hashed
-- [ ] Credentials encrypted at rest
-- [ ] No plaintext credentials in logs
-- [ ] Connection strings sanitized in errors
+- [ ] Connections are keyed per token so sessions stay isolated
+- [ ] No plaintext credentials in logs or errors
+- [ ] Connection strings sanitised in errors
 
 ## High Risk Areas
 
@@ -69,9 +99,9 @@ Any tool that executes SQL queries:
 
 | File | Security Concern |
 |------|------------------|
-| `handler.go` | Input validation, request parsing |
-| `protocol.go` | Type confusion, parsing errors |
-| `errors.go` | Information disclosure |
+| `http_server.go` | Request size limits, routing, `/health` |
+| `origin.go` | Origin checks against DNS rebinding |
+| `server.go` | Input validation, request parsing |
 
 **Review checklist:**
 
@@ -82,23 +112,6 @@ Any tool that executes SQL queries:
 
 ## Medium Risk Areas
 
-### Client Input Handling (`/web/src/`) - Planned
-
-**Risk Level: MEDIUM**
-
-| Location | Security Concern |
-|----------|------------------|
-| Form components | XSS, input validation |
-| API services | CSRF, token handling |
-| Query editor | SQL display (not injection - server-side) |
-
-**Review checklist:**
-
-- [ ] No dangerouslySetInnerHTML with user data
-- [ ] API tokens stored securely
-- [ ] CSRF protection on mutations
-- [ ] Input sanitized before display
-
 ### Configuration (`/internal/config/`)
 
 **Risk Level: MEDIUM**
@@ -107,7 +120,8 @@ Any tool that executes SQL queries:
 |---------|-------|
 | Secret loading | Environment variables preferred |
 | Default values | No default credentials |
-| Logging config | Sensitive data not logged |
+| Removed settings | Warnings name the setting, never its value |
+| Auth validation | Never start with auth enabled but effectively open |
 
 ## Code Patterns to Flag
 
@@ -194,7 +208,7 @@ If a security issue is found, these files may need updates:
 
 | Issue Type | Files to Check |
 |------------|----------------|
-| Auth bypass | `/internal/auth/`, all MCP tools |
+| Auth bypass | `/internal/auth/`, `/internal/oauth/`, all MCP tools |
 | SQL injection | All `*_test.go` files, MCP tools |
 | Credential leak | Logging configuration, error handlers |
-| Session issue | `/internal/auth/sessions.go` |
+| OAuth issue | `/internal/oauth/`, `auth.db` persistence |

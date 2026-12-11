@@ -8,7 +8,14 @@ Python and JavaScript for the pgEdge Postgres MCP Server.
 The MCP server exposes a JSON-RPC 2.0 API over HTTP. All
 tool calls use `POST /mcp/v1` with `method: "tools/call"`.
 The server requires a Bearer token in the `Authorization`
-header for authenticated requests.
+header for authenticated requests. These examples use an API
+token, which an administrator creates with the `-add-token`
+command; see [Authentication](../guide/authentication.md).
+
+For interactive use, an AI agent such as
+[Claude Code](https://docs.anthropic.com/en/docs/claude-code)
+connects to the server without any custom code; see the
+[Quick Start](../guide/quickstart.md).
 
 Each request follows the JSON-RPC 2.0 envelope format.
 The following fields are required in every request:
@@ -69,24 +76,21 @@ pip install requests
 
 ### Complete Client Class
 
-The following class encapsulates authentication, tool
-invocation, and token lifecycle management. The class
-handles JSON-RPC formatting and Bearer token headers
+The following class encapsulates tool invocation and the
+Bearer token header. The class handles JSON-RPC formatting
 automatically.
 
 ```python
 import requests
 import json
-from datetime import datetime, timezone
 
 
 class PgEdgeMCPClient:
     """Client for the pgEdge Postgres MCP Server."""
 
-    def __init__(self, base_url="http://localhost:8080"):
+    def __init__(self, base_url, token):
         self.base_url = base_url
-        self.session_token = None
-        self.token_expiry = None
+        self.token = token
         self._request_id = 0
 
     def _next_id(self):
@@ -94,72 +98,10 @@ class PgEdgeMCPClient:
         return self._request_id
 
     def _headers(self):
-        headers = {
-            "Content-Type": "application/json"
+        return {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.token}"
         }
-        if self.session_token:
-            headers["Authorization"] = (
-                f"Bearer {self.session_token}"
-            )
-        return headers
-
-    def _is_token_expired(self):
-        if not self.token_expiry:
-            return True
-        expiry = datetime.fromisoformat(
-            self.token_expiry.replace(
-                "Z", "+00:00"
-            )
-        )
-        return datetime.now(timezone.utc) >= expiry
-
-    def authenticate(self, username, password):
-        """Authenticate and store session token."""
-        response = requests.post(
-            f"{self.base_url}/mcp/v1",
-            json={
-                "jsonrpc": "2.0",
-                "id": self._next_id(),
-                "method": "tools/call",
-                "params": {
-                    "name": "authenticate_user",
-                    "arguments": {
-                        "username": username,
-                        "password": password
-                    }
-                }
-            }
-        )
-        response.raise_for_status()
-        result = response.json()
-
-        if "error" in result:
-            raise Exception(
-                f"Auth failed: {result['error']}"
-            )
-
-        auth_data = json.loads(
-            result["result"]["content"][0]["text"]
-        )
-        self.session_token = (
-            auth_data["session_token"]
-        )
-        self.token_expiry = (
-            auth_data["expires_at"]
-        )
-        return auth_data
-
-    def _ensure_authenticated(
-        self, username=None, password=None
-    ):
-        """Re-authenticate if token has expired."""
-        if self._is_token_expired():
-            if username and password:
-                self.authenticate(
-                    username, password
-                )
-            else:
-                raise Exception("Token expired")
 
     def call_tool(self, tool_name, arguments=None):
         """Call an MCP tool and return the result."""
@@ -182,7 +124,7 @@ class PgEdgeMCPClient:
 
         if response.status_code == 401:
             raise Exception(
-                "Unauthorized: token expired"
+                "Unauthorized: invalid or expired token"
             )
 
         response.raise_for_status()
@@ -193,9 +135,10 @@ class PgEdgeMCPClient:
                 f"Tool error: {result['error']}"
             )
 
-        return (
-            result["result"]["content"][0]["text"]
-        )
+        text = result["result"]["content"][0]["text"]
+        if result["result"].get("isError"):
+            raise Exception(f"Tool error: {text}")
+        return text
 
     def query_database(self, query):
         """Execute a SQL query."""
@@ -217,23 +160,17 @@ class PgEdgeMCPClient:
         )
 
     def list_databases(self):
-        """List accessible databases."""
-        response = requests.get(
-            f"{self.base_url}/api/databases",
-            headers=self._headers()
-        )
-        response.raise_for_status()
-        return response.json()
+        """List databases available for switching."""
+        return json.loads(self.call_tool(
+            "list_database_connections"
+        ))
 
     def select_database(self, name):
         """Switch to a different database."""
-        response = requests.post(
-            f"{self.base_url}/api/databases/select",
-            headers=self._headers(),
-            json={"name": name}
-        )
-        response.raise_for_status()
-        return response.json()
+        return json.loads(self.call_tool(
+            "select_database_connection",
+            {"name": name}
+        ))
 
     def search_knowledgebase(
         self, query, project_names=None, top_n=5
@@ -247,33 +184,20 @@ class PgEdgeMCPClient:
         )
 ```
 
-### Authentication
+### Creating a Client
 
-The `authenticate` method sends credentials and stores the
-returned session token. The token remains valid for 24
-hours from the time of authentication.
+The client sends the API token with every request. The
+server returns a `401` status code when the token is
+invalid or has expired.
 
-In the following example, the client authenticates with a
-username and password:
+In the following example, the script creates a client with
+an API token and runs a query:
 
 ```python
-client = PgEdgeMCPClient("http://localhost:8080")
-auth = client.authenticate(
-    "alice", "SecurePassword123!"
+client = PgEdgeMCPClient(
+    "http://localhost:8080", "your-api-token-here"
 )
-print(f"Token expires: {client.token_expiry}")
-```
-
-The server returns a JSON object containing the session
-token and expiry timestamp:
-
-```json
-{
-    "success": true,
-    "session_token": "AQz9XfK...",
-    "expires_at": "2025-11-15T09:30:00Z",
-    "message": "Authentication successful"
-}
+print(client.query_database("SELECT version()"))
 ```
 
 ### Schema Retrieval
@@ -339,12 +263,13 @@ for row in rows:
 
 ### Query Execution with Error Handling
 
-The client should handle HTTP errors and re-authenticate
-when the session token expires. The server returns a `401`
-status code when the token is invalid or expired.
+The client should handle HTTP errors and tool errors. The
+server returns a `401` status code when the token is
+invalid or expired; a new token from an administrator
+resolves the error.
 
-In the following example, the client catches a `401` error
-and re-authenticates before retrying the query:
+In the following example, the client catches an HTTP error
+and reports a failed query:
 
 ```python
 try:
@@ -353,28 +278,23 @@ try:
     )
     print(result)
 except requests.exceptions.HTTPError as e:
-    if e.response.status_code == 401:
-        print("Session expired; re-authenticating")
-        client.authenticate(
-            "alice", "SecurePassword123!"
-        )
-        result = client.query_database(
-            "SELECT * FROM users LIMIT 10"
-        )
-    else:
-        raise
+    print(f"HTTP error: {e.response.status_code}")
 except Exception as e:
     print(f"Query failed: {e}")
 ```
 
 ### Database Switching
 
-The REST API provides endpoints for listing and selecting
-databases. The client can switch databases without creating
-a new session.
+The `list_database_connections` and
+`select_database_connection` tools list and switch
+databases. The server offers both tools only when the
+`builtins.tools.llm_connection_selection` option is
+enabled. A token bound to one database cannot switch to
+another database.
 
-In the following example, the client lists all accessible
-databases and switches to a different database:
+In the following example, the client lists the databases
+available for switching and switches to a different
+database:
 
 ```python
 databases = client.list_databases()
@@ -386,27 +306,27 @@ result = client.select_database("staging")
 print(f"Switched to: {result['current']}")
 ```
 
-The `list_databases` endpoint returns a JSON object with
-the following structure:
+The `list_database_connections` tool returns a JSON object
+with the following structure:
 
 ```json
 {
     "databases": [
         {
             "name": "production",
+            "database": "myapp",
             "host": "localhost",
             "port": 5432,
-            "database": "myapp",
-            "user": "appuser",
-            "sslmode": "require"
+            "allow_writes": false,
+            "status": "connected"
         },
         {
             "name": "staging",
+            "database": "myapp_staging",
             "host": "staging.example.com",
             "port": 5432,
-            "database": "myapp_staging",
-            "user": "appuser",
-            "sslmode": "require"
+            "allow_writes": false,
+            "status": "unavailable"
         }
     ],
     "current": "production"
@@ -430,52 +350,6 @@ results = client.search_knowledgebase(
 print(results)
 ```
 
-### Token Lifecycle with Auto-Retry
-
-Long-running applications should handle token expiry
-gracefully. The following helper function retries queries
-with automatic re-authentication on failure.
-
-In the following example, the `query_with_retry` function
-attempts a query and re-authenticates if the token expires:
-
-```python
-import time
-
-
-def query_with_retry(
-    client, query, username, password,
-    max_retries=3
-):
-    """Execute a query with automatic retry."""
-    for attempt in range(max_retries):
-        try:
-            return client.query_database(query)
-        except Exception as e:
-            is_auth_error = (
-                "401" in str(e)
-                or "expired" in str(e)
-            )
-            if is_auth_error:
-                client.authenticate(
-                    username, password
-                )
-                continue
-            if attempt < max_retries - 1:
-                time.sleep(2 ** attempt)
-                continue
-            raise
-
-
-result = query_with_retry(
-    client,
-    "SELECT COUNT(*) FROM orders",
-    "alice",
-    "SecurePassword123!"
-)
-print(result)
-```
-
 ## JavaScript Client
 
 This section provides a complete JavaScript client class
@@ -483,16 +357,15 @@ that uses the Fetch API with `async`/`await` syntax.
 
 ### Complete Client Class
 
-The following class handles authentication, tool calls, and
-database operations. The class works in both Node.js and
+The following class handles the Bearer token header, tool
+calls, and database operations. The class works in both Node.js and
 browser environments.
 
 ```javascript
 class PgEdgeMCPClient {
-    constructor(baseUrl = "http://localhost:8080") {
+    constructor(baseUrl, token) {
         this.baseUrl = baseUrl;
-        this.sessionToken = null;
-        this.tokenExpiry = null;
+        this.token = token;
         this.requestId = 0;
     }
 
@@ -501,69 +374,10 @@ class PgEdgeMCPClient {
     }
 
     _headers() {
-        const headers = {
-            "Content-Type": "application/json"
+        return {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${this.token}`
         };
-        if (this.sessionToken) {
-            headers["Authorization"] =
-                `Bearer ${this.sessionToken}`;
-        }
-        return headers;
-    }
-
-    isTokenExpired() {
-        if (!this.tokenExpiry) return true;
-        const expiry = new Date(this.tokenExpiry);
-        return new Date() >= expiry;
-    }
-
-    async authenticate(username, password) {
-        const response = await fetch(
-            `${this.baseUrl}/mcp/v1`,
-            {
-                method: "POST",
-                headers: {
-                    "Content-Type":
-                        "application/json"
-                },
-                body: JSON.stringify({
-                    jsonrpc: "2.0",
-                    id: this._nextId(),
-                    method: "tools/call",
-                    params: {
-                        name:
-                            "authenticate_user",
-                        arguments: {
-                            username,
-                            password
-                        }
-                    }
-                })
-            }
-        );
-
-        if (!response.ok) {
-            throw new Error(
-                `Auth failed: ${response.status}`
-            );
-        }
-
-        const result = await response.json();
-        if (result.error) {
-            throw new Error(
-                `Auth error: `
-                + result.error.message
-            );
-        }
-
-        const authData = JSON.parse(
-            result.result.content[0].text
-        );
-        this.sessionToken =
-            authData.session_token;
-        this.tokenExpiry =
-            authData.expires_at;
-        return authData;
     }
 
     async callTool(toolName, args = {}) {
@@ -585,7 +399,9 @@ class PgEdgeMCPClient {
         );
 
         if (response.status === 401) {
-            throw new Error("Token expired");
+            throw new Error(
+                "Unauthorized: invalid or expired token"
+            );
         }
 
         if (!response.ok) {
@@ -602,7 +418,11 @@ class PgEdgeMCPClient {
             );
         }
 
-        return result.result.content[0].text;
+        const text = result.result.content[0].text;
+        if (result.result.isError) {
+            throw new Error(`Tool error: ${text}`);
+        }
+        return text;
     }
 
     async queryDatabase(query) {
@@ -625,35 +445,16 @@ class PgEdgeMCPClient {
     }
 
     async listDatabases() {
-        const response = await fetch(
-            `${this.baseUrl}/api/databases`,
-            { headers: this._headers() }
-        );
-        if (!response.ok) {
-            throw new Error(
-                `Request failed: `
-                + response.status
-            );
-        }
-        return response.json();
+        return JSON.parse(await this.callTool(
+            "list_database_connections"
+        ));
     }
 
     async selectDatabase(name) {
-        const response = await fetch(
-            `${this.baseUrl}/api/databases/select`,
-            {
-                method: "POST",
-                headers: this._headers(),
-                body: JSON.stringify({ name })
-            }
-        );
-        if (!response.ok) {
-            throw new Error(
-                `Request failed: `
-                + response.status
-            );
-        }
-        return response.json();
+        return JSON.parse(await this.callTool(
+            "select_database_connection",
+            { name }
+        ));
     }
 
     async searchKnowledgebase(
@@ -679,21 +480,14 @@ The following examples demonstrate common operations with
 the JavaScript client. Each example uses `async`/`await`
 syntax inside an async function.
 
-In the following example, the client authenticates and
+In the following example, the client uses an API token and
 executes a database query:
 
 ```javascript
 async function main() {
     const client = new PgEdgeMCPClient(
-        "http://localhost:8080"
-    );
-
-    // Authenticate with credentials
-    const auth = await client.authenticate(
-        "alice", "SecurePassword123!"
-    );
-    console.log(
-        `Token expires: ${client.tokenExpiry}`
+        "http://localhost:8080",
+        "your-api-token-here"
     );
 
     // Execute a SQL query
@@ -774,19 +568,18 @@ async function queryAndParse(client) {
 }
 ```
 
-### Error Handling with Auto-Retry
+### Error Handling with Retry
 
-The following function wraps tool calls with automatic
-retry logic. The function re-authenticates when the server
-returns a `401` status code.
+The following function wraps tool calls with retry logic
+for transient failures. The function does not retry an
+authentication failure, because a new token is needed.
 
 In the following example, the `queryWithRetry` function
 retries a failed query with exponential backoff:
 
 ```javascript
 async function queryWithRetry(
-    client, query, username, password,
-    maxRetries = 3
+    client, query, maxRetries = 3
 ) {
     for (let attempt = 0;
          attempt < maxRetries;
@@ -796,18 +589,11 @@ async function queryWithRetry(
                 query
             );
         } catch (error) {
-            const msg = error.message;
-            const isAuthError =
-                msg.includes("401")
-                || msg.includes("expired");
-
-            if (isAuthError) {
-                await client.authenticate(
-                    username, password
-                );
-                continue;
+            if (error.message.includes(
+                "Unauthorized"
+            )) {
+                throw error;
             }
-
             if (attempt < maxRetries - 1) {
                 const delay = 2 ** attempt;
                 await new Promise(
@@ -822,49 +608,10 @@ async function queryWithRetry(
 }
 ```
 
-## Using API Tokens
-
-Pre-configured API tokens allow access without interactive
-login. An administrator creates API tokens in the server
-configuration file.
-
-### Python with API Token
-
-In the following example, the Python client uses a
-pre-configured API token instead of user authentication:
-
-```python
-client = PgEdgeMCPClient("http://localhost:8080")
-client.session_token = "your-api-token-here"
-
-# The client skips the authenticate() call
-result = client.query_database(
-    "SELECT version()"
-)
-print(result)
-```
-
-### JavaScript with API Token
-
-In the following example, the JavaScript client uses a
-pre-configured API token:
-
-```javascript
-const client = new PgEdgeMCPClient(
-    "http://localhost:8080"
-);
-client.sessionToken = "your-api-token-here";
-
-// The client skips the authenticate() call
-const result = await client.queryDatabase(
-    "SELECT version()"
-);
-console.log(result);
-```
-
-API tokens do not expire unless the administrator removes
-the token from the configuration. The server reloads
-token files automatically when the file changes.
+An API token expires only if the administrator created the
+token with an expiry through the `-token-expiry` option.
+The server reloads token files automatically when the file
+changes.
 
 ## Error Handling Reference
 
@@ -877,7 +624,7 @@ both error types.
 The server returns the following HTTP status codes:
 
 - `401 Unauthorized` indicates a missing, invalid, or
-  expired token. Re-authenticate to resolve this error.
+  expired token. Obtain a new token to resolve this error.
 - `400 Bad Request` indicates a malformed JSON-RPC
   payload. Verify the request format matches the spec.
 - `404 Not Found` indicates the endpoint does not exist.
@@ -946,7 +693,7 @@ about the MCP server API and client development:
   endpoints and response formats.
 - The [Authentication Guide](../guide/authentication.md)
   explains token types and security configuration.
-- The [Building Chat Clients](building-chat-clients.md)
-  guide covers LLM-powered chatbot architecture.
+- The [MCP Protocol Reference](mcp-protocol.md) describes
+  the protocol messages in detail.
 - The [Tools Reference](../reference/tools.md) describes
   all available MCP tools and their parameters.

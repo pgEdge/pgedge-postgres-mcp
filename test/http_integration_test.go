@@ -45,7 +45,7 @@ type HTTPMCPServer struct {
 }
 
 // StartHTTPMCPServer starts the MCP server in HTTP mode for testing
-func StartHTTPMCPServer(t *testing.T, connString, apiKey, addr string, useTLS bool) (*HTTPMCPServer, error) {
+func StartHTTPMCPServer(t *testing.T, connString, addr string, useTLS bool) (*HTTPMCPServer, error) {
 	// Find the binary
 	binaryPath := filepath.Join("..", "bin", "pgedge-postgres-mcp")
 
@@ -85,9 +85,7 @@ func StartHTTPMCPServer(t *testing.T, connString, apiKey, addr string, useTLS bo
 
 	// Create command
 	cmd := exec.Command(binaryPath, args...)
-	env := append(os.Environ(),
-		"PGEDGE_ANTHROPIC_API_KEY="+apiKey,
-	)
+	env := os.Environ()
 
 	// If connString is provided, parse it and set PG* environment variables
 	// The server will use these to connect at startup
@@ -324,13 +322,7 @@ func TestHTTPModeIntegration(t *testing.T) {
 		t.Logf("TEST_PGEDGE_POSTGRES_CONNECTION_STRING not set, using default: %s", connString)
 	}
 
-	apiKey := os.Getenv("TEST_ANTHROPIC_API_KEY")
-	if apiKey == "" {
-		apiKey = "dummy-key-for-testing"
-		t.Log("TEST_ANTHROPIC_API_KEY not set, using dummy key")
-	}
-
-	server, err := StartHTTPMCPServer(t, connString, apiKey, "localhost:18080", false)
+	server, err := StartHTTPMCPServer(t, connString, "localhost:18080", false)
 	if err != nil {
 		t.Fatalf("Failed to start HTTP server: %v", err)
 	}
@@ -370,10 +362,6 @@ func TestHTTPModeIntegration(t *testing.T) {
 	t.Run("GETRequestRejected", func(t *testing.T) {
 		testHTTPGETRejected(t, server)
 	})
-
-	t.Run("UserInfoNoAuth", func(t *testing.T) {
-		testHTTPUserInfoNoAuth(t, server)
-	})
 }
 
 // TestHTTPSModeIntegration tests the HTTPS transport mode with TLS
@@ -384,13 +372,7 @@ func TestHTTPSModeIntegration(t *testing.T) {
 		t.Logf("TEST_PGEDGE_POSTGRES_CONNECTION_STRING not set, using default: %s", connString)
 	}
 
-	apiKey := os.Getenv("TEST_ANTHROPIC_API_KEY")
-	if apiKey == "" {
-		apiKey = "dummy-key-for-testing"
-		t.Log("TEST_ANTHROPIC_API_KEY not set, using dummy key")
-	}
-
-	server, err := StartHTTPMCPServer(t, connString, apiKey, "localhost:18443", true)
+	server, err := StartHTTPMCPServer(t, connString, "localhost:18443", true)
 	if err != nil {
 		t.Fatalf("Failed to start HTTPS server: %v", err)
 	}
@@ -649,49 +631,6 @@ func testHTTPGETRejected(t *testing.T, server *HTTPMCPServer) {
 	t.Log("HTTP GET rejection test passed")
 }
 
-// testHTTPUserInfoNoAuth verifies that /api/user/info with a bearer token
-// does not panic when the server runs with HTTP auth disabled (-no-auth),
-// where userStore is nil. See issue #269.
-func testHTTPUserInfoNoAuth(t *testing.T, server *HTTPMCPServer) {
-	client := server.getHTTPClient()
-
-	req, err := http.NewRequest(http.MethodGet, server.baseURL+"/api/user/info", nil)
-	if err != nil {
-		t.Fatalf("Failed to create request: %v", err)
-	}
-	req.Header.Set("Authorization", "Bearer anything")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("Request failed: %v", err)
-	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			t.Logf("Warning: failed to close response body: %v", err)
-		}
-	}()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("Expected status 200, got %d", resp.StatusCode)
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("Failed to read response body: %v", err)
-	}
-
-	var result map[string]any
-	if err := json.Unmarshal(body, &result); err != nil {
-		t.Fatalf("Failed to parse response body: %v\nBody: %s", err, body)
-	}
-
-	if authenticated, ok := result["authenticated"].(bool); !ok || authenticated {
-		t.Errorf("Expected authenticated=false, got: %v", result)
-	}
-
-	t.Log("User info no-auth test passed")
-}
-
 func testHTTPSTLSConnection(t *testing.T, server *HTTPMCPServer) {
 	// Verify that we're actually using HTTPS
 	if !strings.HasPrefix(server.baseURL, "https") {
@@ -748,7 +687,6 @@ func TestHTTPCommandLineFlags(t *testing.T) {
 		cmd := exec.Command(binaryPath, "-tls")
 		cmd.Env = append(os.Environ(),
 			"PGEDGE_POSTGRES_CONNECTION_STRING=postgres://localhost/postgres",
-			"PGEDGE_ANTHROPIC_API_KEY=dummy",
 		)
 
 		output, err := cmd.CombinedOutput()
@@ -769,7 +707,6 @@ func TestHTTPCommandLineFlags(t *testing.T) {
 		cmd := exec.Command(binaryPath, "-cert", "/tmp/cert.pem")
 		cmd.Env = append(os.Environ(),
 			"PGEDGE_POSTGRES_CONNECTION_STRING=postgres://localhost/postgres",
-			"PGEDGE_ANTHROPIC_API_KEY=dummy",
 		)
 
 		output, err := cmd.CombinedOutput()

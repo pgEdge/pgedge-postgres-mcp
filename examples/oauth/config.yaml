@@ -8,11 +8,6 @@ http:
     enabled: true
     address: ":8080"
 
-    allowed_origins:
-        # The origin the web client is served from, so the server can
-        # derive the OAuth redirect URI <origin>/oauth/callback for it.
-        - https://web.mcp.example.com
-
     auth:
         enabled: true
         token_file: "./postgres-mcp-tokens.yaml"
@@ -20,10 +15,9 @@ http:
 
         # Enable or disable each authentication method independently.
         # Every method defaults to true, so this block can be omitted
-        # entirely to keep all three enabled.
+        # entirely to keep both enabled.
         methods:
             api_tokens: true
-            password_login: true
             oauth: true
 
         oauth:
@@ -48,9 +42,6 @@ http:
             #     https://claude.ai/api/mcp/auth_callback
             #     http://127.0.0.1/callback
             #     http://localhost/callback
-            #
-            # The issuer's own callback, and the callback for each origin
-            # in allowed_origins above, are added automatically.
             allowed_redirect_uris:
                 - "https://claude.ai/api/mcp/auth_callback"
                 - "http://127.0.0.1/callback"

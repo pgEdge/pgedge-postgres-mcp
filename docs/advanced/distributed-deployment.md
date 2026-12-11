@@ -82,13 +82,13 @@ The following steps describe the object storage workflow:
 ## Load Balancer Configuration
 
 API token authentication is stateless when every instance reads the
-same tokens file; any instance can validate an API token. Password
-logins and OAuth are different, because each instance keeps its
-sessions, OAuth clients and OAuth tokens in its own `auth.db` file. A
-session or OAuth token works only on the instance that issued it, and a
-client registered on one instance is unknown to the others.
+same tokens file; any instance can validate an API token. OAuth is
+different, because each instance keeps its OAuth clients and OAuth
+tokens in its own `auth.db` file. An OAuth token works only on the
+instance that issued it, and a client registered on one instance is
+unknown to the others.
 
-If clients use password login or OAuth, the load balancer must send
+If clients use OAuth, the load balancer must send
 each client to the same instance every time. If that instance goes
 away, its users are signed out and its OAuth clients must register
 again on another instance. A round-robin or least-connections load
@@ -293,28 +293,28 @@ deployment.
 
 ### Helm Persistence and auth.db
 
-The server stores password-login sessions and OAuth state in `auth.db`,
-which lives in the data directory. The Helm chart mounts a `data` volume at
+The server stores OAuth state in `auth.db`, which lives in the data
+directory. The Helm chart mounts a `data` volume at
 `/var/lib/pgedge/mcp-server`. When `server.persistence.enabled` is `true`,
 that volume is a PersistentVolumeClaim; otherwise, it is an `emptyDir`
 volume that Kubernetes deletes when the pod is replaced.
 
 The chart sets the server's data directory to that mount point, so
 `auth.db`, `users.json` and `tokens.json` all live on the data volume.
-With persistence enabled, users, API tokens, sessions and OAuth clients
-survive pod replacement. With an `emptyDir` volume, every pod
-replacement deletes all users and API tokens, as well as sessions and
-OAuth clients. Nobody can log in until you add the users and tokens
-again.
+With persistence enabled, users, API tokens and OAuth clients survive pod
+replacement. With an `emptyDir` volume, every pod replacement deletes all
+users and API tokens, as well as OAuth clients. Nobody can sign in until
+you add the users and tokens again. To reuse an existing claim, such as
+the data volume of a release of the old `pgedge-nla` chart, set
+`server.persistence.existingClaim`; see
+[Upgrading to 2.0.0](../guide/upgrading-2.0.md#upgrading-a-helm-deployment).
 
 The chart always runs the server as a single replica, with the
 `Recreate` update strategy, because two servers must never share a data
 directory. A second server on the same data directory refuses to start,
 because the first holds a lock on the directory. On a filesystem without
 file-lock support, the server logs a warning and starts without the
-lock, so nothing stops a second server from sharing the directory. Scale
-the web client
-with `web.replicaCount` instead.
+lock, so nothing stops a second server from sharing the directory.
 
 ### Horizontal Pod Autoscaler
 
@@ -346,9 +346,8 @@ spec:
 The autoscaler adds pods when average CPU utilization exceeds
 70 percent. Set `minReplicas` to at least two for high
 availability. Each server pod needs its own data directory, and
-sessions and OAuth state do not move between pods. If clients use
-password login or OAuth, requests from each client must reach the same
-pod every time; for details, see
+OAuth state does not move between pods. If clients use OAuth, requests
+from each client must reach the same pod every time; for details, see
 [Load Balancer Configuration](#load-balancer-configuration). When a pod
 goes away, the users signed in on it are signed out. Do not attach an
 autoscaler to the Helm chart's server, which runs a single replica.
@@ -386,16 +385,14 @@ happens within 100 milliseconds of the file change.
 The following considerations apply to distributed
 authentication:
 
-- A password session works only on the instance that issued it.
 - OAuth clients and OAuth tokens work only on the instance that issued
   them.
 - API tokens work identically across all instances.
 - The auto-reload feature propagates credential changes
   without a restart.
-- Sessions remain valid during a credential reload, except those of users
-  who were removed, disabled or given a new password.
-- A password change also ends the user's OAuth grants.
-- Each instance keeps sessions and OAuth state in its own `auth.db` file.
+- OAuth grants remain valid during a credential reload, except those of
+  users who were removed, disabled or given a new password.
+- Each instance keeps OAuth state in its own `auth.db` file.
 - Two instances must never share one data directory; this is unsupported.
 - A second instance on the same data directory refuses to start,
   unless the filesystem does not support file locks.

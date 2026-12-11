@@ -9,7 +9,6 @@ The Postgres MCP Server consists of:
 
 - **/cmd/**: Entry points (MCP server, CLI)
 - **/internal/**: Core packages (mcp, auth, database, tools, resources)
-- **/web/**: React-based web application (not yet implemented)
 
 ## Test Organization
 
@@ -19,7 +18,6 @@ The Postgres MCP Server consists of:
 pgedge-nla/
 ├── cmd/
 │   ├── pgedge-pg-mcp-svr/      # MCP server entry point
-│   └── pgedge-pg-mcp-cli/      # CLI client entry point
 │
 ├── internal/
 │   ├── *_test.go               # Unit tests co-located with source
@@ -37,7 +35,6 @@ pgedge-nla/
 │   └── auth/
 │       └── *_test.go
 │
-├── web/                        # React web client
 │
 └── test/                       # Integration tests
     ├── integration_test.go     # Integration tests
@@ -52,12 +49,6 @@ pgedge-nla/
 - Unit tests are co-located with source code in `*_test.go` files
 - Follow Go convention: test files in same package as code
 - Integration tests may be in separate subdirectory
-
-**React Project (/web/):**
-
-- Tests in `/web/tests/` subdirectory (per project conventions)
-- Component tests co-located with components (standard React practice)
-- Integration tests in separate directory
 
 **Integration Tests:**
 
@@ -80,7 +71,6 @@ pgedge-nla/
 **Location**:
 
 - GoLang: Co-located with source (`*_test.go`)
-- React: `/web/tests/unit/` or co-located
 
 **Example**: Testing a connection string builder without database access
 
@@ -97,7 +87,6 @@ pgedge-nla/
 **Location**:
 
 - GoLang: Co-located or in `/internal/integration/`
-- React: `/web/tests/integration/`
 
 **Example**: Testing database schema migrations with real PostgreSQL
 
@@ -123,7 +112,7 @@ pgedge-nla/
 ```bash
 make test           # Run all tests
 make test-server    # Run server tests only
-make test-client    # Run CLI client tests only
+make test-integration  # Run integration tests in /test
 make lint           # Run linter
 ```
 
@@ -143,11 +132,6 @@ export PGPORT=5432
 export PGDATABASE=postgres
 export PGUSER=postgres
 export PGPASSWORD=password
-```
-
-**LLM API key** (for integration tests):
-```bash
-export PGEDGE_ANTHROPIC_API_KEY=sk-ant-...
 ```
 
 ## Test Frameworks and Tools
@@ -178,22 +162,6 @@ go tool cover -html=coverage.out -o coverage.html
 - Enabled linters: errcheck, govet, ineffassign, staticcheck, unused, misspell, gosec
 - Configuration in `/.golangci.yml`
 
-### React (Planned)
-
-**Testing Library**:
-- Jest (test runner)
-- React Testing Library (component testing)
-- Testing Library User Event (interaction simulation)
-
-**Mocking**:
-- MSW (Mock Service Worker) for API mocking
-- Jest mocks for modules
-
-**Coverage**:
-```bash
-npm test -- --coverage
-```
-
 ## Coverage Goals
 
 **Overall Project**: >80% coverage
@@ -218,14 +186,6 @@ npm test -- --coverage
 - Triggers: Push/PR to Go code
 - Tests MCP server code
 - Runs: `make test`
-
-**CLI Client CI** (`.github/workflows/ci-cli-client.yml`):
-- Triggers: Push/PR to CLI code
-- Tests CLI client
-
-**Web Client CI** (`.github/workflows/ci-web-client.yml`):
-- Triggers: Push/PR to web code
-- Tests React web client
 
 ### CI Artifacts
 

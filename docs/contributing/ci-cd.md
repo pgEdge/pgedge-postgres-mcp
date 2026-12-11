@@ -193,7 +193,6 @@ Integration tests require:
 
 - PostgreSQL running locally or via environment
 - Connection string in `TEST_PGEDGE_POSTGRES_CONNECTION_STRING`
-- Optional: Anthropic API key in `TEST_ANTHROPIC_API_KEY`
 
 ### Running Integration Tests
 
@@ -204,7 +203,6 @@ go test ./test/...
 
 # With custom PostgreSQL
 export TEST_PGEDGE_POSTGRES_CONNECTION_STRING="postgres://user:pass@host/db"
-export TEST_ANTHROPIC_API_KEY="sk-ant-your-key"
 go test ./test/...
 
 # Run specific integration test
@@ -235,7 +233,6 @@ None - tests run with default settings
 ```yaml
 env:
   TEST_PGEDGE_POSTGRES_CONNECTION_STRING: postgres://postgres:postgres@localhost/test
-  TEST_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
   CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 ```
 

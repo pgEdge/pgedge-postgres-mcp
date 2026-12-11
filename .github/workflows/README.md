@@ -1,6 +1,6 @@
 # GitHub Actions CI Workflows
 
-This directory contains CI workflows for the pgEdge Natural Language Agent project.
+This directory contains CI workflows for the pgEdge Postgres MCP Server project.
 
 ## Workflows
 
@@ -15,18 +15,6 @@ This directory contains CI workflows for the pgEdge Natural Language Agent proje
   - Integration tests with PostgreSQL
   - Coverage reporting
 
-### [`ci-cli-client.yml`](ci-cli-client.yml)
-**CLI Client Tests**
-
-- Runs on: Push/PR to main/develop
-- Tests the command-line chat client functionality
-
-### [`ci-web-client.yml`](ci-web-client.yml)
-**Web Client Tests**
-
-- Runs on: Push/PR to main/develop
-- Tests the web-based chat interface
-
 ### [`ci-docs.yml`](ci-docs.yml)
 **Documentation Tests**
 
@@ -38,13 +26,12 @@ This directory contains CI workflows for the pgEdge Natural Language Agent proje
 
 - Runs on: Push/PR to main/develop, manual trigger
 - Tests:
-  - Building all Docker images (server, web, cli)
+  - Building the server Docker image
   - Starting services with docker-compose
   - Health checks for all services
   - MCP server endpoints (health, tools/list, resources/list)
   - Token-based authentication
-  - User-based authentication
-  - Web UI accessibility
+  - Rejection of unauthenticated requests
   - Database connectivity
   - Both authenticated and no-auth modes
 
@@ -57,8 +44,7 @@ deployment to ensure all services work together correctly.
 
 - Docker and Docker Compose installed
 - PostgreSQL 17 running locally (for server tests)
-- Go 1.26.10+ (for server/CLI tests)
-- Node.js 18+ (for web client tests)
+- Go 1.26.10+ (for server tests)
 
 ### Testing Docker Compose Locally
 
@@ -88,8 +74,6 @@ Add these to your README.md:
 
 ```markdown
 [![CI - Server](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-server.yml/badge.svg)](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-server.yml)
-[![CI - CLI Client](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-cli-client.yml/badge.svg)](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-cli-client.yml)
-[![CI - Web Client](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-web-client.yml/badge.svg)](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-web-client.yml)
 [![CI - Docker Compose](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-docker-compose.yml/badge.svg)](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-docker-compose.yml)
 ```
 

@@ -35,8 +35,7 @@ type Authenticator interface {
 }
 
 // UserStoreAuthenticator implements Authenticator against the server's
-// in-memory user store, mirroring the behaviour of the authenticate_user
-// MCP tool: each attempt is reserved against the client IP on a
+// in-memory user store: each attempt is reserved against the client IP on a
 // configured RateLimiter before consulting the store, and kept as a
 // failure unless the login succeeds, so that repeated bad logins are
 // throttled.
@@ -80,8 +79,7 @@ func (a *UserStoreAuthenticator) Authenticate(ctx context.Context, username, pas
 
 	// Only this attempt's own reservation is released: other failures
 	// recorded against the address are left to age out of the window,
-	// since they may belong to guesses at other accounts; see
-	// authenticate_user.go.
+	// since they may belong to guesses at other accounts.
 	reservation.Release()
 	return username, nil
 }

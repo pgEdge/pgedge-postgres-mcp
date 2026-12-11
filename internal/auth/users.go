@@ -12,8 +12,6 @@ package auth
 
 import (
 	"crypto/rand"
-	"crypto/subtle"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
@@ -25,11 +23,6 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 	"gopkg.in/yaml.v3"
-)
-
-const (
-	// DefaultSessionExpiration is the default duration for session tokens
-	DefaultSessionExpiration = 24 * time.Hour
 )
 
 // User represents a user account with credentials and metadata
@@ -61,25 +54,14 @@ type UserStore struct {
 	// held.
 	onRevoked func(username string) error
 
-	// unrevokedSessions holds users whose sessions failed to delete when
-	// their access was withdrawn. Their sessions are refused, and the
-	// session sweeper retries the deletion, so that enabling the user
-	// again cannot bring them back. Guarded by mu.
-	unrevokedSessions map[string]struct{}
-
 	// unsavedRevocations maps each user whose OAuth revocation is under
 	// way, or failed to save, to the mark it was last given; marks come
 	// from revocationMark and never repeat. No fingerprint is recorded
 	// for these users, so a restart before the revocation is saved still
-	// treats their OAuth state as stale, and the session sweeper retries
-	// the revocation. Guarded by mu.
+	// treats their OAuth state as stale, and the revocation retry
+	// loop retries the revocation. Guarded by mu.
 	unsavedRevocations map[string]uint64
 	revocationMark     uint64
-
-	// sessions holds password-login sessions. It is a memory store,
-	// created on first use, unless SetSessionStore installed another.
-	// Guarded by mu.
-	sessions SessionStore
 
 	// fingerprints, when set, records each user's password fingerprint
 	// for the start-up check on OAuth state; see FingerprintStore.
@@ -88,101 +70,21 @@ type UserStore struct {
 	fpMu         sync.Mutex
 }
 
-// SetSessionStore installs the store password-login sessions live in.
-// Call it before the store is used; a UserStore with none set keeps
-// sessions in memory.
-func (s *UserStore) SetSessionStore(ss SessionStore) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.sessions = ss
-}
-
-// sessionStore returns the session store, creating the in-memory default
-// on first use.
-func (s *UserStore) sessionStore() SessionStore {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.sessions == nil {
-		s.sessions = NewMemorySessionStore()
-	}
-	return s.sessions
-}
-
-// deleteSessions removes every session of the named users. Failures are
-// logged rather than returned, since the callers are revocation paths
-// that must carry on, and the user is kept in unrevokedSessions until a
-// retry succeeds. Callers must not hold s.mu.
-func (s *UserStore) deleteSessions(usernames ...string) {
-	ss := s.sessionStore()
-	for _, username := range usernames {
-		if username == "" {
-			continue
-		}
-		err := ss.DeleteUser(username)
-		if err != nil {
-			log.Printf("[AUTH] Failed to delete sessions for %q: %v", username, err)
-		}
-		s.mu.Lock()
-		if err != nil {
-			if s.unrevokedSessions == nil {
-				s.unrevokedSessions = make(map[string]struct{})
-			}
-			s.unrevokedSessions[username] = struct{}{}
-		} else {
-			delete(s.unrevokedSessions, username)
-		}
-		s.mu.Unlock()
-	}
-}
-
-// retryUnrevokedSessions retries deleting the sessions of users in
-// unrevokedSessions. Callers must not hold s.mu.
-func (s *UserStore) retryUnrevokedSessions() {
-	s.mu.RLock()
-	pending := make([]string, 0, len(s.unrevokedSessions))
-	for name := range s.unrevokedSessions {
-		pending = append(pending, name)
-	}
-	s.mu.RUnlock()
-
-	s.deleteSessions(pending...)
-}
-
-// StartSessionSweeper removes expired sessions every interval until the
-// returned function is called, which is safe to call more than once.
-func (s *UserStore) StartSessionSweeper(interval time.Duration) (stop func()) {
+// StartRevocationRetry retries any OAuth revocation that failed to save,
+// every interval until the returned function is called, which is safe to
+// call more than once. It retries once before returning, so a revocation
+// that failed whilst the server was starting is not left waiting for the
+// first tick. The queue is held in memory only, so a revocation left
+// unsaved by an earlier run is caught instead by the StaleSubjects
+// comparison at start-up.
+func (s *UserStore) StartRevocationRetry(interval time.Duration) (stop func()) {
 	if interval <= 0 {
 		return func() {}
 	}
 	done := make(chan struct{})
 	var once sync.Once
-	ss := s.sessionStore()
-	sweep := func(now time.Time) {
-		s.retryUnrevokedSessions()
-		s.retryUnsavedRevocations()
 
-		// Take the list of enabled users under the lock, then release
-		// it before the database call.
-		s.mu.RLock()
-		active := make([]string, 0, len(s.Users))
-		for name, u := range s.Users {
-			if u.Enabled {
-				active = append(active, name)
-			}
-		}
-		s.mu.RUnlock()
-
-		if err := ss.Sweep(now, active); err != nil {
-			log.Printf("[AUTH] Failed to sweep sessions: %v", err)
-		}
-	}
-
-	// Sweep once before returning, so sessions of users disabled or
-	// deleted whilst the server was stopped are gone before it serves
-	// anything and cannot return when the user is enabled again.
-	sweep(time.Now())
+	s.retryUnsavedRevocations()
 
 	go func() {
 		ticker := time.NewTicker(interval)
@@ -191,8 +93,8 @@ func (s *UserStore) StartSessionSweeper(interval time.Duration) (stop func()) {
 			select {
 			case <-done:
 				return
-			case now := <-ticker.C:
-				sweep(now)
+			case <-ticker.C:
+				s.retryUnsavedRevocations()
 			}
 		}
 	}()
@@ -210,16 +112,12 @@ func (s *UserStore) SetRevocationHook(fn func(username string) error) {
 	s.onRevoked = fn
 }
 
-// notifyRevoked ends the password-login sessions of each named user and
-// revokes their OAuth access through RevokeOAuth. Callers must not hold
-// s.mu.
+// notifyRevoked revokes the OAuth access of each named user through
+// RevokeOAuth. Callers must not hold s.mu.
 func (s *UserStore) notifyRevoked(usernames ...string) {
 	if len(usernames) == 0 {
 		return
 	}
-	// Password-login sessions go first, so that they are gone before any
-	// external hook runs.
-	s.deleteSessions(usernames...)
 	s.RevokeOAuth(usernames...)
 }
 
@@ -243,7 +141,7 @@ func (s *UserStore) markRevocationLocked(usernames ...string) {
 // RevokeOAuth passes each named user to the revocation hook, and returns
 // those whose revocation the hook could not save. Each user stays in
 // unsavedRevocations until a revocation begun after the user's latest
-// mark has been saved, and the session sweeper retries the rest. With
+// mark has been saved, and the revocation retry loop retries the rest. With
 // no hook installed there is nothing to revoke. Callers must not hold
 // s.mu.
 func (s *UserStore) RevokeOAuth(usernames ...string) (unsaved []string) {
@@ -385,19 +283,6 @@ func VerifyPassword(password, hash string) error {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password))
 }
 
-// GenerateSessionToken creates a new random session token
-func GenerateSessionToken() (string, error) {
-	// Generate 32 bytes of random data
-	bytes := make([]byte, 32)
-	if _, err := rand.Read(bytes); err != nil {
-		return "", fmt.Errorf("failed to generate session token: %w", err)
-	}
-
-	// Encode as base64 for easy transmission
-	token := base64.URLEncoding.EncodeToString(bytes)
-	return token, nil
-}
-
 // LoadUserStore loads users from a YAML file
 func LoadUserStore(path string) (*UserStore, error) {
 	data, err := os.ReadFile(path)
@@ -442,15 +327,14 @@ func (s *UserStore) Reload() error {
 
 	// Update the store with new data (with write lock). The lock is
 	// released explicitly at the end, rather than by defer, because the
-	// revocation hook must not run under it. Sessions live in their own
-	// store and are checked against the new users at validation.
+	// revocation hook must not run under it.
 	s.mu.Lock()
 
 	// Note which users the reload has withdrawn access from, by removing
 	// them from the file or disabling them there, and which it has given
 	// a new password, so their credentials can be revoked once the lock
-	// is released. A password change ends OAuth grants as well as
-	// sessions, as it does across a restart.
+	// is released. A password change ends OAuth grants, as it does
+	// across a restart.
 	var revoked []string
 	for username, user := range s.Users {
 		replacement, exists := newStore.Users[username]
@@ -525,8 +409,7 @@ func (s *UserStore) AddUser(username, password, annotation string) error {
 }
 
 // UpdateUser updates an existing user's password and/or annotation. A
-// changed password ends the user's password-login sessions and OAuth
-// grants.
+// changed password ends the user's OAuth grants.
 func (s *UserStore) UpdateUser(username, newPassword, newAnnotation string) error {
 	s.mu.Lock()
 
@@ -593,23 +476,15 @@ var ErrInvalidCredentials = errors.New("invalid username or password")
 // VerifyCredentials checks the username and password, counting failures
 // and locking the account out after maxFailedAttempts (when > 0), and on
 // success records the login time and resets the failure counter. It
-// issues no session, which is what callers that mint their own
-// credentials, such as the OAuth login page, need.
-func (s *UserStore) VerifyCredentials(username, password string, maxFailedAttempts int) error {
-	_, err := s.verifyCredentials(username, password, maxFailedAttempts)
-	return err
-}
-
-// verifyCredentials is VerifyCredentials, additionally returning the
-// fingerprint of the password hash that was verified, so a session issued
-// afterwards is bound to that hash even if the password changes meanwhile.
+// issues no credential of its own, which is what callers that mint their
+// own, such as the OAuth login page, need.
 //
 // Every failure costs exactly one bcrypt comparison: an unknown or
 // disabled user is compared against a dummy hash, so the response time
 // does not reveal which usernames exist. The comparison runs with s.mu
 // released, since bcrypt holding the store's only lock would let one
 // burst of login attempts stall every other login and token check.
-func (s *UserStore) verifyCredentials(username, password string, maxFailedAttempts int) (string, error) {
+func (s *UserStore) VerifyCredentials(username, password string, maxFailedAttempts int) error {
 	s.mu.Lock()
 
 	// An unknown user and a disabled one fail with the same error as a
@@ -622,7 +497,7 @@ func (s *UserStore) verifyCredentials(username, password string, maxFailedAttemp
 	if !exists || !user.Enabled {
 		s.mu.Unlock()
 		equaliseFailedLogin(password)
-		return "", ErrInvalidCredentials
+		return ErrInvalidCredentials
 	}
 
 	hash := user.PasswordHash
@@ -653,12 +528,12 @@ func (s *UserStore) verifyCredentials(username, password string, maxFailedAttemp
 		s.mu.Unlock()
 
 		// An automatic lockout withdraws access just as a manual
-		// disable does, so it revokes the account's tokens and
-		// sessions too.
+		// disable does, so it revokes the account's OAuth
+		// tokens too.
 		if lockedOut {
 			s.notifyRevoked(username)
 		}
-		return "", ErrInvalidCredentials
+		return ErrInvalidCredentials
 	}
 
 	// The password matched the hash read earlier, but it only grants a
@@ -668,7 +543,7 @@ func (s *UserStore) verifyCredentials(username, password string, maxFailedAttemp
 	// and the login fails without touching the record.
 	if !exists || !user.Enabled || user.PasswordHash != hash {
 		s.mu.Unlock()
-		return "", ErrInvalidCredentials
+		return ErrInvalidCredentials
 	}
 
 	// Update last login time (this will be persisted)
@@ -677,42 +552,9 @@ func (s *UserStore) verifyCredentials(username, password string, maxFailedAttemp
 
 	// Reset failed attempts counter on successful login
 	user.FailedAttempts = 0
-	fingerprint := passwordFingerprint(hash)
 	s.mu.Unlock()
 
-	return fingerprint, nil
-}
-
-// AuthenticateUser verifies credentials and returns a session token
-// Returns the token and expiration time on success
-// maxFailedAttempts: if > 0, will disable account after N consecutive failed attempts
-func (s *UserStore) AuthenticateUser(username, password string, maxFailedAttempts int) (string, time.Time, error) {
-	fingerprint, err := s.verifyCredentials(username, password, maxFailedAttempts)
-	if err != nil {
-		return "", time.Time{}, err
-	}
-
-	token, err := GenerateSessionToken()
-	if err != nil {
-		return "", time.Time{}, err
-	}
-
-	// Session valid for the default duration
-	now := time.Now()
-	expiration := now.Add(DefaultSessionExpiration)
-
-	if err := s.sessionStore().Create(Session{
-		TokenHash:           HashToken(token),
-		Username:            username,
-		PasswordFingerprint: fingerprint,
-		CreatedAt:           now,
-		ExpiresAt:           expiration,
-	}); err != nil {
-		log.Printf("[AUTH] Failed to store session for %q: %v", username, err)
-		return "", time.Time{}, fmt.Errorf("failed to create session")
-	}
-
-	return token, expiration, nil
+	return nil
 }
 
 // ResetFailedAttempts resets the failed login attempts counter for a user
@@ -740,71 +582,6 @@ func (s *UserStore) GetFailedAttempts(username string) (int, error) {
 	}
 
 	return user.FailedAttempts, nil
-}
-
-// ValidateSessionToken checks if a session token is valid for a user. A
-// session whose user is gone or disabled, or whose password has changed
-// since it was issued, is deleted as well as rejected.
-func (s *UserStore) ValidateSessionToken(token string) (string, error) {
-	ss := s.sessionStore()
-	hash := HashToken(token)
-
-	session, found, err := ss.Get(hash)
-	if err != nil {
-		log.Printf("[AUTH] Failed to look up session: %v", err)
-		return "", fmt.Errorf("invalid session token")
-	}
-	if !found {
-		return "", fmt.Errorf("invalid session token")
-	}
-
-	if !session.ExpiresAt.After(time.Now()) {
-		return "", fmt.Errorf("session has expired")
-	}
-
-	s.mu.RLock()
-	user, exists := s.Users[session.Username]
-	_, unrevoked := s.unrevokedSessions[session.Username]
-	var (
-		enabled     bool
-		fingerprint string
-	)
-	if exists {
-		enabled = user.Enabled
-		fingerprint = passwordFingerprint(user.PasswordHash)
-	}
-	s.mu.RUnlock()
-
-	var reject error
-	switch {
-	case !exists, unrevoked:
-		reject = fmt.Errorf("invalid session token")
-	case !enabled:
-		reject = fmt.Errorf("user account is disabled")
-	case subtle.ConstantTimeCompare([]byte(fingerprint), []byte(session.PasswordFingerprint)) != 1:
-		reject = fmt.Errorf("invalid session token")
-	}
-	if reject != nil {
-		if err := ss.Delete(hash); err != nil {
-			log.Printf("[AUTH] Failed to delete session: %v", err)
-		}
-		return "", reject
-	}
-
-	return session.Username, nil
-}
-
-// EndSession deletes the password-login session token stands for, if
-// any. It looks the session up by the hash of token, exactly as
-// ValidateSessionToken does, so it can end only the session of whoever
-// holds the token; any other token, an API or OAuth token included, is
-// not a session and is left alone. Ending an absent session is not an
-// error.
-func (s *UserStore) EndSession(token string) error {
-	if token == "" {
-		return nil
-	}
-	return s.sessionStore().Delete(HashToken(token))
 }
 
 // ListUsers returns all users with their metadata

@@ -1,0 +1,163 @@
+# Server configuration
+server:
+  image:
+    repository: ghcr.io/pgedge/postgres-mcp
+    # Empty means the chart's appVersion, with the -with-kb suffix when the
+    # built-in knowledgebase is enabled; set a tag only to pin another one.
+    tag: ""
+    pullPolicy: IfNotPresent
+
+  # The server always runs as a single replica; see the chart's README.
+
+  # The Service listens on port 8080.
+  service:
+    type: ClusterIP
+    annotations: {}
+
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 500m
+      memory: 512Mi
+
+  # Client address resolution, used for rate limiting and logging.
+  # Requests arrive through the ingress controller, so whilst trustedProxies
+  # is empty the server sees the controller's address for every caller.
+  # List the CIDR blocks the controller connects from (usually the
+  # cluster's pod network, for example 10.244.0.0/16) to have the server
+  # read the caller's address from the header instead; see the chart's
+  # README.
+  clientIp:
+    header: X-Forwarded-For
+    trustedProxies: []
+
+  # PostgreSQL connection; the password comes from secrets.postgresPassword.
+  # Connect as a role that can only read the data the server needs, never as
+  # a superuser; the chart's README shows how to create the app role.
+  database:
+    name: default
+    host: postgres-postgresql
+    port: 5432
+    database: app
+    user: app
+    sslmode: prefer
+    # Read-only mode (allowWrites: false) is a guardrail, not a security
+    # boundary; also connect as a role with SELECT privileges only (see
+    # docs/guide/security_mgmt.md).
+    allowWrites: false
+
+  # Extra origins (scheme://host[:port]) the server accepts on requests
+  # that carry an Origin header. Each ingress host is already allowed; add
+  # any other address the server is published under.
+  allowedOrigins: []
+
+  # OAuth 2.0 authorisation server, for MCP clients such as Claude Desktop.
+  # It is off while issuer is empty. The issuer is the public URL clients
+  # reach the server at, such as https://mcp.example.com; it must be https
+  # unless the host is loopback. The data volume must persist, because
+  # OAuth state lives in auth.db there.
+  oauth:
+    issuer: ""
+    # Redirect URIs accepted at authorisation time. Empty keeps the
+    # server's built-in defaults; listing any replaces them.
+    allowedRedirectUris: []
+
+  # The documentation knowledgebase. Searching it embeds each query, so it
+  # needs the embedding provider and model the knowledgebase was built
+  # with; the API key comes from secrets.voyageApiKey, secrets.openaiApiKey
+  # or secrets.geminiApiKey, and Ollama needs none.
+  knowledgebase:
+    enabled: false
+    # true uses the knowledgebase built into the -with-kb image; false
+    # mounts kb.db from the PVC named in existingPvc.
+    useBuiltIn: true
+    existingPvc: pgedge-postgres-mcp-kb
+    embedding:
+      # "voyage", "openai", "gemini" or "ollama"; required when enabled.
+      provider: ""
+      # Empty uses the provider's default model.
+      model: ""
+      # The Ollama service's URL, when provider is "ollama"; empty uses
+      # http://localhost:11434.
+      ollamaUrl: ""
+
+  # The data volume holds tokens.json, users.json and, when OAuth is in
+  # use, auth.db. Without persistence they are lost whenever the pod is
+  # replaced. helm uninstall keeps the claim; delete it by hand to discard
+  # the data.
+  persistence:
+    enabled: true
+    # Name of an existing claim to mount instead of creating one, which is
+    # how the data volume of a pgedge-nla release is reused. size and
+    # storageClass are ignored when it is set.
+    existingClaim: ""
+    size: 1Gi
+    storageClass: ""
+
+  podAnnotations: {}
+  # The image's mcp user; fsGroup makes the data volume writable by it.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1001
+    runAsGroup: 1001
+    fsGroup: 1001
+
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+      - ALL
+    readOnlyRootFilesystem: true
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Ingress configuration
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  hosts:
+    - host: mcp.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: pgedge-postgres-mcp-tls
+      hosts:
+        - mcp.example.com
+
+# A NetworkPolicy that admits traffic to the server only from the ingress
+# controller. It takes effect only with a network plugin that enforces
+# policies, and it also blocks direct access from other pods.
+networkPolicy:
+  enabled: true
+  # Selects the ingress controller's pods; the default matches the
+  # ingress-nginx project's own install.
+  ingressController:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: ingress-nginx
+    podSelector:
+      matchLabels:
+        app.kubernetes.io/name: ingress-nginx
+
+# Secrets
+secrets:
+  # Password of the app role the server connects as (required)
+  postgresPassword: ""
+
+  # Embedding provider API keys
+  openaiApiKey: ""
+  geminiApiKey: ""
+  voyageApiKey: ""
+
+# Service Account
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""

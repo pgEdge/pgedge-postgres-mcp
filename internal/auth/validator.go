@@ -24,10 +24,6 @@ const (
 	// IdentityAPIToken marks a request authenticated with an API token.
 	IdentityAPIToken IdentityKind = "api"
 
-	// IdentitySession marks a request authenticated with a username/password
-	// session token.
-	IdentitySession IdentityKind = "session"
-
 	// IdentityOAuth marks a request authenticated with an OAuth 2.0 access
 	// token.
 	IdentityOAuth IdentityKind = "oauth"
@@ -50,16 +46,14 @@ type OAuthValidator interface {
 
 // Methods toggles which credential kinds Validator.Validate accepts.
 type Methods struct {
-	APITokens     bool
-	PasswordLogin bool
-	OAuth         bool
+	APITokens bool
+	OAuth     bool
 }
 
-// Validator checks a bearer token against API tokens, session tokens and
-// OAuth access tokens, subject to the toggles in Methods.
+// Validator checks a bearer token against API tokens and OAuth access
+// tokens, subject to the toggles in Methods.
 type Validator struct {
 	Tokens *TokenStore    // may be nil
-	Users  *UserStore     // may be nil
 	OAuth  OAuthValidator // may be nil
 
 	Methods Methods
@@ -76,17 +70,11 @@ type Validator struct {
 var ErrInvalidToken = errors.New("invalid or unknown token")
 
 // Validate checks token against each enabled credential kind, in order: API
-// token, session token, then OAuth access token.
+// token, then OAuth access token.
 func (v *Validator) Validate(token string) (Identity, error) {
 	if v.Methods.APITokens && v.Tokens != nil {
 		if ok, err := v.Tokens.ValidateToken(token); err == nil && ok {
 			return Identity{Kind: IdentityAPIToken, TokenHash: HashToken(token)}, nil
-		}
-	}
-
-	if v.Methods.PasswordLogin && v.Users != nil {
-		if username, err := v.Users.ValidateSessionToken(token); err == nil && username != "" {
-			return Identity{Kind: IdentitySession, TokenHash: HashToken(token), Username: username}, nil
 		}
 	}
 
@@ -111,12 +99,12 @@ func (v *Validator) ContextWithIdentity(ctx context.Context, id Identity) contex
 }
 
 // PublicPaths returns the request paths that bypass authentication: the
-// built-in health, user info, logout and OpenAPI endpoints, the two OAuth
-// discovery documents (public whether or not OAuth is switched on, so a
-// client discovering the server gets a 404 rather than a 401), plus any
-// paths OAuth registered via ExtraPublicPaths.
+// built-in health endpoint, the two OAuth discovery documents (public
+// whether or not OAuth is switched on, so a client discovering the server
+// gets a 404 rather than a 401), plus any paths OAuth registered via
+// ExtraPublicPaths.
 func (v *Validator) PublicPaths() []string {
-	paths := []string{HealthCheckPath, UserInfoPath, LogoutPath, OpenAPIPath, OAuthMetadataPath, OAuthProtectedResourcePath}
+	paths := []string{HealthCheckPath, OAuthMetadataPath, OAuthProtectedResourcePath}
 	if v.OAuthEnabled() {
 		paths = append(paths, v.ExtraPublicPaths...)
 	}

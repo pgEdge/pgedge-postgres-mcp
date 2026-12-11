@@ -52,20 +52,14 @@ prepare() {
 
   echo "Resetting build workspace at ${SRC_DIR}..."
   rm -rf "$SRC_DIR"
-  mkdir -p "$SRC_DIR"/{server,cli,web}
+  mkdir -p "$SRC_DIR"/server
 
-  echo "Staging GoReleaser tarballs..."
+  echo "Staging GoReleaser tarball..."
   stage_tarball "server.tar.gz" \
     "pgedge-postgres-mcp-server_${TAG_VERSION}_linux_${ARCH}.tar.gz" "${BUILD_DIR}/server.tar.gz"
-  stage_tarball "cli.tar.gz" \
-    "pgedge-postgres-mcp-cli_${TAG_VERSION}_linux_${ARCH}.tar.gz" "${BUILD_DIR}/cli.tar.gz"
-  stage_tarball "web.tar.gz" \
-    "pgedge-nla-web_${TAG_VERSION}_noarch.tar.gz" "${BUILD_DIR}/web.tar.gz"
 
-  echo "Extracting tarballs..."
+  echo "Extracting tarball..."
   tar -xzf "${BUILD_DIR}/server.tar.gz" -C "$SRC_DIR/server"
-  tar -xzf "${BUILD_DIR}/cli.tar.gz"    -C "$SRC_DIR/cli"
-  tar -xzf "${BUILD_DIR}/web.tar.gz"    -C "$SRC_DIR/web"
 
   echo "Copying Debian packaging files..."
   cp -r "${CWD}/${COMPONENT_NAME}/deb/debian" "$SRC_DIR/"
@@ -74,8 +68,6 @@ prepare() {
   cp "${CWD}/${COMPONENT_NAME}/common/pgedge-postgres-mcp.service" "$SRC_DIR/debian/"
   cp "${CWD}/${COMPONENT_NAME}/common/postgres-mcp.yaml" "$SRC_DIR/debian/"
   cp "${CWD}/${COMPONENT_NAME}/common/postgres-mcp.env" "$SRC_DIR/debian/"
-  cp "${CWD}/${COMPONENT_NAME}/common/nla-cli.yaml" "$SRC_DIR/debian/"
-  cp "${CWD}/${COMPONENT_NAME}/common/pgedge-nla-web.nginx" "$SRC_DIR/debian/"
 
   echo "Installing build dependencies..."
   cd "$SRC_DIR"
@@ -96,7 +88,7 @@ build() {
   cat > debian/changelog <<EOF
 pgedge-nla (${PGEDGE_NLA_VERSION}-${PGEDGE_NLA_BUILDNUM}.${DISTRO}) ${DISTRO}; urgency=medium
 
-  * Update packages of MCP server, CLI and web
+  * Update packages of MCP server
 
  -- pgEdge Build Team <support@pgedge.com>  $(date -R)
 EOF

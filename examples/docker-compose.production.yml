@@ -53,8 +53,6 @@ services:
   # Image variants:
   #   - ghcr.io/pgedge/postgres-mcp:latest         Base image (~50MB, no KB)
   #   - ghcr.io/pgedge/postgres-mcp:latest-with-kb Image with KB (~300-500MB)
-  # The nla-web image's nginx proxies to this service by the name
-  # postgres-mcp, so keep that name.
   # Use the -with-kb variant for built-in knowledgebase, or use the base image
   # and mount your own KB via volume (see volumes section below).
   postgres-mcp:
@@ -64,8 +62,11 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      # HTTP mode (required for web client and API access)
+      # HTTP mode (required for Docker Compose deployments)
       PGEDGE_HTTP_ENABLED: "true"
+      # Set to the public https URL of this server to enable OAuth; leave
+      # empty to use API tokens only
+      PGEDGE_AUTH_OAUTH_ISSUER: ${PGEDGE_AUTH_OAUTH_ISSUER:-}
       # Database connection, as a role that can only read the data
       PGEDGE_DB_HOST: postgres
       PGEDGE_DB_PORT: 5432
@@ -74,9 +75,7 @@ services:
       PGEDGE_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
       PGEDGE_DB_SSLMODE: disable
       PGEDGE_MCP_LOG_LEVEL: ${LOG_LEVEL:-info}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
-      # Data directory for conversation history, preferences, and auth files
+      # Data directory for authentication files
       PGEDGE_DATA_DIR: /var/lib/pgedge/mcp-server
     volumes:
       # Uncomment to supply a configuration file; the server reads it from
@@ -88,8 +87,7 @@ services:
       # Persistent data volume for:
       # - Authentication tokens (tokens.json)
       # - User credentials (users.json)
-      # - Conversation history (conversations.db)
-      # - User preferences
+      # - The authentication database (auth.db)
       - server-data:/var/lib/pgedge/mcp-server
       - server-logs:/var/log/pgedge/mcp-server
     ports:
@@ -115,37 +113,6 @@ services:
       options:
         max-size: "100m"
         max-file: "10"
-
-  # Web UI
-  pgedge-nla-web:
-    image: ghcr.io/pgedge/nla-web:${VERSION:-latest}
-    container_name: pgedge-nla-web
-    depends_on:
-      postgres-mcp:
-        condition: service_healthy
-    ports:
-      - "${WEB_PORT:-80}:8081"
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081/health || curl -fsS -o /dev/null http://127.0.0.1:8081/health"]
-      interval: 30s
-      timeout: 3s
-      retries: 3
-    restart: unless-stopped
-    networks:
-      - pgedge-network
-    deploy:
-      resources:
-        limits:
-          cpus: '0.5'
-          memory: 512M
-        reservations:
-          cpus: '0.25'
-          memory: 256M
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "50m"
-        max-file: "5"
 
 volumes:
   postgres-data:

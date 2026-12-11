@@ -1,161 +1,117 @@
 # Key Files
 
 This document identifies critical files in the pgEdge Postgres MCP Server
-codebase and their purposes.
+codebase and their purposes. Since 2.0 there are no bundled clients, no REST
+`/api` endpoints and no password-login sessions.
 
-## Entry Points
-
-| File | Purpose |
-|------|---------|
-| `/cmd/pgedge-pg-mcp-svr/main.go` | MCP server entry point |
-| `/cmd/pgedge-pg-mcp-cli/main.go` | CLI client entry point |
-| `/web/src/main.jsx` | React application entry point |
-| `/web/src/App.jsx` | React root component |
-
-## Configuration Files
-
-### Build & Development
+## Entry Point
 
 | File | Purpose |
 |------|---------|
-| `/Makefile` | Top-level build commands |
+| `/cmd/pgedge-pg-mcp-svr/main.go` | Server startup: flags, config, stores, HTTP or `stdio` |
+| `/cmd/pgedge-pg-mcp-svr/tokens.go` | API token management flags |
+| `/cmd/pgedge-pg-mcp-svr/users.go` | User management flags |
+
+## Build and Quality
+
+| File | Purpose |
+|------|---------|
+| `/Makefile` | `build`, `test`, `test-integration`, `lint` targets |
 | `/go.mod` | Go module dependencies |
-| `/web/package.json` | Client dependencies and scripts |
-| `/tests/Makefile` | Integration test commands |
-
-### Linting & Quality
-
-| File | Purpose |
-|------|---------|
 | `/.golangci.yml` | Go linter configuration |
-| `/web/vite.config.js` | Vite build configuration |
-| `/web/vitest.config.js` | Test configuration |
-
-## Database Schema
-
-| File | Purpose |
-|------|---------|
-| `/internal/database/schema.go` | **Primary schema definitions** |
-
-The schema.go file is the **source of truth** for all database migrations.
-It contains:
-
-- All table definitions
-- Index definitions
-- Migration version tracking
-- Schema upgrade logic
-
-## Authentication & Authorization
-
-| File | Purpose |
-|------|---------|
-| `/internal/auth/tokens.go` | Token generation and validation |
-| `/internal/auth/sessions.go` | Session lifecycle management |
-| `/internal/auth/rbac.go` | Role-based access control |
-| `/internal/auth/middleware.go` | Auth HTTP middleware |
-
-### Client Auth
-
-| File | Purpose |
-|------|---------|
-| `/web/src/contexts/AuthContext.jsx` | Auth state management |
-
-## MCP Protocol
-
-| File | Purpose |
-|------|---------|
-| `/internal/mcp/server.go` | Main MCP request handler |
-| `/internal/mcp/types.go` | Protocol types and constants |
-| `/internal/mcp/errors.go` | MCP error definitions |
-| `/internal/tools/*.go` | Individual tool implementations |
-| `/internal/resources/*.go` | Individual resource implementations |
-
-## Database Operations
-
-| File | Purpose |
-|------|---------|
-| `/internal/database/pool.go` | Connection pool management |
-| `/internal/database/connections.go` | Connection CRUD operations |
-| `/internal/database/users.go` | User account operations |
-| `/internal/database/tokens.go` | Token storage operations |
-| `/internal/database/schema.go` | Schema and migrations |
+| `/lint_test.go` | `TestLint`, which runs golangci-lint from `go test` |
 
 ## Configuration
 
 | File | Purpose |
 |------|---------|
-| `/internal/config/config.go` | Configuration loading |
+| `/internal/config/config.go` | Loading, defaults, env vars, flags, validation |
+| `/internal/config/removed.go` | Warnings for settings removed in 2.0 |
+| `/internal/config/reload.go` | SIGHUP reload |
 
-## Web Client Components
-
-### Core Components
-
-| File | Purpose |
-|------|---------|
-| `/web/src/App.jsx` | Application root |
-| `/web/src/theme/pgedgeTheme.js` | MUI theme configuration |
-| `/web/src/components/Header.jsx` | Application header |
-| `/web/src/components/ChatInterface.jsx` | Chat interface |
-
-### Feature Components
+## Authentication and Authorisation
 
 | File | Purpose |
 |------|---------|
-| `/web/src/components/MessageList.jsx` | Message display |
-| `/web/src/components/MessageInput.jsx` | Message input |
-| `/web/src/components/Login.jsx` | Login component |
-| `/web/src/contexts/DatabaseContext.jsx` | Database state |
+| `/internal/auth/auth.go` | API token store (hashed, file watched) |
+| `/internal/auth/users.go` | User store (bcrypt), lockout |
+| `/internal/auth/validator.go` | Bearer token validation (API token, OAuth) |
+| `/internal/auth/middleware.go` | Auth HTTP middleware and public paths |
+| `/internal/auth/access.go` | Database access per token or user |
+| `/internal/auth/fingerprints.go` | OAuth revocation after password changes |
+| `/internal/authdb/schema.go` | `auth.db` SQLite schema and migrations |
 
-## Test Utilities
+## OAuth Authorisation Server
 
 | File | Purpose |
 |------|---------|
-| `/tests/testutil/database.go` | Database test helpers |
-| `/tests/testutil/services.go` | Service management for tests |
-| `/tests/testutil/cli.go` | CLI execution helpers |
-| `/tests/testutil/config.go` | Test configuration |
-| `/tests/testutil/common.go` | Common test utilities |
+| `/internal/oauth/server.go` | Server options, routes, access token validation |
+| `/internal/oauth/authorize.go` | `/oauth/authorize`, login form |
+| `/internal/oauth/redirect.go` | Redirect URI matching |
+| `/internal/oauth/register.go` | Dynamic client registration |
+| `/internal/oauth/token.go` | `/oauth/token`, code and refresh grants |
+| `/internal/oauth/device.go` | Device authorisation grant |
+| `/internal/oauth/store.go` | In-memory state with limits |
+| `/internal/oauth/persist_sqlite.go` | Persistence to `auth.db` |
+
+## MCP Protocol
+
+| File | Purpose |
+|------|---------|
+| `/internal/mcp/server.go` | JSON-RPC handler, `ServerVersion` |
+| `/internal/mcp/http_server.go` | HTTP transport, `/mcp/v1`, `/health` |
+| `/internal/mcp/origin.go` | Origin checks |
+| `/internal/mcp/types.go` | Protocol types |
+| `/internal/tools/registry.go` | Tool registration |
+| `/internal/tools/read_resource.go` | `read_resource` tool (must always exist) |
+| `/internal/resources/registry.go` | Resource registration |
+| `/internal/prompts/registry.go` | Prompt registration |
+
+## Database Operations
+
+| File | Purpose |
+|------|---------|
+| `/internal/database/client_manager.go` | Per-token connection isolation |
+| `/internal/database/connection.go` | pgx connections |
+| `/internal/database/metadata.go` | Schema metadata loading |
+| `/internal/tools/readonly_guard.go` | Read-only enforcement |
+
+## Tests
+
+| File | Purpose |
+|------|---------|
+| `/test/integration_test.go` | Server integration tests against PostgreSQL |
+| `/test/http_integration_test.go` | HTTP transport and auth tests |
+| `/test/mcp_compliance_test.go` | MCP specification compliance |
 
 ## Documentation
 
 | File | Purpose |
 |------|---------|
-| `/CLAUDE.md` | Claude Code instructions |
+| `/.claude/CLAUDE.md` | Claude Code project instructions |
 | `/README.md` | Project overview |
+| `/mkdocs.yml` | Documentation navigation |
 | `/docs/index.md` | Documentation entry point |
-| `/docs/quickstart/` | Getting started guides |
-| `/docs/configuration/` | Configuration reference |
-| `/docs/api/` | API documentation |
-
-## CI/CD
-
-| File | Purpose |
-|------|---------|
-| `/.github/workflows/*.yml` | GitHub Actions workflows |
+| `/docs/changelog.md` | Notable changes by release |
+| `/docs/guide/upgrading-2.0.md` | What 2.0 removed and how to upgrade |
 
 ## Files to Check When...
 
 ### Adding a New MCP Tool
 
-1. `/internal/tools/` - Add tool implementation
-2. `/internal/mcp/server.go` - Register tool (if needed)
-3. `/.claude/mcp-expert/tools-catalog.md` - Update documentation
-4. `/docs/` - Update API documentation
+1. `/internal/tools/` - Add the tool and register it in `registry.go`.
+2. `/docs/reference/tools.md` - Document the tool.
+3. `/.claude/mcp-expert/tools-catalog.md` - Update the catalogue.
 
-### Adding a New Database Table
+### Changing the auth.db Schema
 
-1. `/internal/database/schema.go` - Add migration
-2. `/.claude/postgres-expert/schema-overview.md` - Update docs
-
-### Adding a New React Component
-
-1. `/web/src/components/` - Add component
-2. `/web/tests/` - Add tests
-3. `/.claude/react-expert/` - Update if new pattern
+1. `/internal/authdb/schema.go` - Add a migration.
+2. `/internal/oauth/persist_sqlite.go` - Read and write the new columns.
 
 ### Modifying Authentication
 
-1. `/internal/auth/` - Core auth logic
-2. `/internal/database/` - Token/session storage
-3. `/.claude/golang-expert/authentication-flow.md` - Update docs
-4. `/docs/` - Update API documentation
+1. `/internal/auth/` - Tokens, users, validation, middleware.
+2. `/internal/oauth/` - OAuth flows.
+3. `/internal/config/config.go` - `validateAuthConfig`.
+4. `/.claude/golang-expert/authentication-flow.md` - Update the notes.
+5. `/docs/guide/authentication.md` and related pages.

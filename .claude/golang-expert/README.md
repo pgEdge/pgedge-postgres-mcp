@@ -31,7 +31,7 @@ project, providing:
 
 **What it covers:**
 
-- High-level architecture of MCP server and CLI client
+- High-level architecture of the MCP server
 - Component responsibilities and interactions
 - Core architectural patterns (connection pooling, configuration, error
   handling)
@@ -76,7 +76,7 @@ project, providing:
 - Token-based authentication
 - User-based authentication with passwords
 - Token generation and validation
-- Session token lifecycle management
+- OAuth authorisation server and token lifecycle
 - Connection ownership patterns
 - Authorization flow in MCP handlers
 

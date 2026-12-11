@@ -30,60 +30,10 @@ fi
 echo "✓ GoReleaser found: $(goreleaser --version | head -n1)"
 echo ""
 
-# Check if Node.js is installed
-if ! command -v node &> /dev/null; then
-    echo "Error: Node.js is not installed"
-    echo "Install from: https://nodejs.org/"
-    exit 1
-fi
-
-echo "✓ Node.js found: $(node --version)"
-echo ""
-
-# Check if npm is installed
-if ! command -v npm &> /dev/null; then
-    echo "Error: npm is not installed"
-    exit 1
-fi
-
-echo "✓ npm found: $(npm --version)"
-echo ""
-
 # Clean previous test builds
 echo "Cleaning previous builds..."
 rm -rf dist/
-rm -rf web/dist/
 echo "✓ Cleanup complete"
-echo ""
-
-# Install web dependencies
-echo "Installing web dependencies..."
-cd web
-npm ci
-cd ..
-echo "✓ Web dependencies installed"
-echo ""
-
-# Build web UI
-echo "Building Web UI..."
-cd web
-npm run build
-cd ..
-echo "✓ Web UI built"
-echo ""
-
-# Verify web build
-if [ ! -d "web/dist" ]; then
-    echo "✗ Error: web/dist directory not found"
-    exit 1
-fi
-
-if [ ! -f "web/dist/index.html" ]; then
-    echo "✗ Error: web/dist/index.html not found"
-    exit 1
-fi
-
-echo "✓ Web UI build verified"
 echo ""
 
 # Run tests

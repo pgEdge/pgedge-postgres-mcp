@@ -19,7 +19,7 @@ import (
 
 // LockFileName is the file in the data directory that a running server
 // holds an exclusive lock on, so that no second server uses the same
-// auth.db. Each server keeps revocations and the sessions it has seen in
+// auth.db. Each server keeps the revocations it has seen in
 // memory, so a token revoked through one server would otherwise remain
 // valid on the other.
 const LockFileName = "auth.db.lock"

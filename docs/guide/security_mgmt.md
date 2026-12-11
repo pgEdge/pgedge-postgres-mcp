@@ -203,30 +203,32 @@ The MCP Server supports the following SSL Mode Options:
 To ensure connection security, you should use a secrets manager to manage your secrets:
 
 ```bash
-export PGPASSWORD=$(vault kv get -field=password secret/pgedge-nla)
+export PGPASSWORD=$(vault kv get -field=password secret/pgedge-postgres-mcp)
 ```
 
 
 ## API Keys
 
-### Anthropic API Key Protection
+### Embedding Provider API Key Protection
 
-To ensure key protection, enforce the following best practices:
+The server uses an API key only for an embedding provider such as
+Voyage AI, OpenAI, or Gemini; enforce the following best practices
+for those keys:
 
-- Store your keys in environment variables.
+- Store your keys in environment variables or a secrets manager.
 - Rotate keys regularly (quarterly recommended).
 - Monitor API usage for anomalies.
-- Set usage limits in the Anthropic console.
+- Set usage limits in the provider's console.
 - Use separate keys for development/staging/production environments.
 
 **Example - This demonstrates Secure key usage:**
 
 ```bash
 # Environment variable
-export ANTHROPIC_API_KEY="sk-ant-your-key-here"
+export PGEDGE_OPENAI_API_KEY="your-openai-api-key-here"
 
 # Load from secrets manager
-export ANTHROPIC_API_KEY=$(aws secretsmanager get-secret-value --secret-id anthropic-key --query SecretString --output text)
+export PGEDGE_OPENAI_API_KEY=$(aws secretsmanager get-secret-value --secret-id openai-key --query SecretString --output text)
 ```
 
 **Example - Insecure (DON'T DO THIS):**
@@ -237,7 +239,7 @@ export ANTHROPIC_API_KEY=$(aws secretsmanager get-secret-value --secret-id anthr
   "mcpServers": {
     "pgedge": {
       "env": {
-        "ANTHROPIC_API_KEY": "sk-ant-actual-key-committed-to-git"
+        "PGEDGE_OPENAI_API_KEY": "key-committed-to-git"
       }
     }
   }
@@ -246,7 +248,7 @@ export ANTHROPIC_API_KEY=$(aws secretsmanager get-secret-value --secret-id anthr
 
 You should always monitor your API keys:
 
-- Check the Anthropic Console regularly for unusual activity.
+- Check the provider's console regularly for unusual activity.
 - Set up billing alerts.
 - Monitor token usage patterns.
 - Revoke and rotate keys if a security breach is suspected.

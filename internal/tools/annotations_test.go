@@ -70,7 +70,7 @@ func newAnnotationTestProvider(t *testing.T) *ContextAwareProvider {
 	t.Cleanup(func() { _ = clientManager.CloseAll() })
 	resourceReg := resources.NewContextAwareRegistry(clientManager, false, nil, cfg)
 	provider := NewContextAwareProvider(clientManager, resourceReg, false, nil,
-		cfg, nil, "", nil, 0, nil)
+		cfg, nil)
 
 	if err := provider.RegisterCustomTool(definitions.ToolDefinition{
 		Name: "custom_update",

@@ -1,8 +1,6 @@
 # pgEdge Postgres MCP Server and Natural Language Agent
 
 [![CI - MCP Server](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-server.yml/badge.svg?branch=main)](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-server.yml?query=branch%3Amain)
-[![CI - CLI Client](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-cli-client.yml/badge.svg?branch=main)](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-cli-client.yml?query=branch%3Amain)
-[![CI - Web Client](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-web-client.yml/badge.svg?branch=main)](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-web-client.yml?query=branch%3Amain)
 [![CI - Docker](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-docker.yml/badge.svg?branch=main)](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-docker.yml?query=branch%3Amain)
 [![CI - Documentation](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-docs.yml/badge.svg?branch=main)](https://github.com/pgEdge/pgedge-postgres-mcp/actions/workflows/ci-docs.yml?query=branch%3Amain)
 
@@ -12,10 +10,10 @@
     - [Best Practices - Querying the Server](docs/guide/querying.md)
 - Installing the MCP Server
     - [Quick Start](docs/guide/quickstart.md)
-    - [Quickstart Demo with Northwind](docs/guide/quickstart_demo.md)
     - [Deploying on Docker](docs/guide/deploy_docker.md)
     - [Deploying from Source](docs/guide/deploy_source.md)
     - [Testing the MCP Server Deployment](docs/guide/test_server.md)
+    - [Upgrading to 2.0.0](docs/guide/upgrading-2.0.md)
 - Configuring the MCP Server
     - [Specifying Configuration Preferences](docs/guide/configuration.md)
     - [Using Environment Variables to Specify Options](docs/guide/env_variable_config.md)
@@ -24,43 +22,39 @@
     - [Configuring Supporting Services; HTTP, systemd, and nginx](docs/guide/services_config.md)
     - [Using an Encryption Secret File](docs/guide/encryption_secret.md)
     - [Enabling or Disabling Features](docs/guide/feature_config.md)
-- Configuring and Using a Client Application
-    - [Connecting with the Web Client](docs/guide/web-client.md)
-    - [Using the Go Chat Client](docs/guide/cli-client.md)
+- Connecting an MCP Client
     - [Configuring the Server for use with Claude Desktop](docs/guide/claude_desktop.md)
     - [Configuring the Server for use with Cursor](docs/guide/cursor.md)
+    - [Configuring AI Agent Tool Selection](docs/guide/agent-integration.md)
 - [Reviewing Server Logs](docs/guide/server_logs.md)
 - Authentication and Security
-    - [Authentication - Overview](docs/guide/authentication.md)
-    - [Authentication - User Management](docs/guide/auth_user.md)
-    - [Authentication - OAuth](docs/guide/auth_oauth.md)
-    - [Authentication - Token Management](docs/guide/auth_token.md)
-    - [Security Checklist](docs/guide/security.md)
-    - [Security Management](docs/guide/security_mgmt.md)
+    - Authentication
+        - [Authentication - Overview](docs/guide/authentication.md)
+        - [Authentication - User Management](docs/guide/auth_user.md)
+        - [Authentication - OAuth](docs/guide/auth_oauth.md)
+        - [Authentication - Token Management](docs/guide/auth_token.md)
+    - Security
+        - [Security Checklist](docs/guide/security.md)
+        - [Security Management](docs/guide/security_mgmt.md)
 - Reference
     - [Using MCP Tools](docs/reference/tools.md)
     - [Using MCP Resources](docs/reference/resources.md)
     - [Using MCP Prompts](docs/reference/prompts.md)
     - [Error Reference](docs/reference/error-reference.md)
-    - [Server Configuration File](docs/reference/config-examples/server.md)
-    - [API Token Configuration File](docs/reference/config-examples/tokens.md)
-    - [CLI Client Configuration Details](docs/reference/config-examples/cli-client.md)
+    - Configuration Examples
+        - [Server Configuration File](docs/reference/config-examples/server.md)
+        - [API Token Configuration File](docs/reference/config-examples/tokens.md)
 - Advanced Topics
     - [Creating Custom Definitions](docs/advanced/custom-definitions.md)
     - [Configuring and Using Knowledgebase Search](docs/advanced/knowledgebase.md)
-    - [Using the LLM Proxy](docs/advanced/llm-proxy.md)
     - [Row-Level and Column-Level Security](docs/advanced/row-level-security.md)
     - [Distributed Deployment](docs/advanced/distributed-deployment.md)
 - For Developers
     - [For Developers - Overview](docs/developers/overview.md)
     - [MCP Protocol](docs/developers/mcp-protocol.md)
+    - [MCP Specification Compliance](docs/developers/mcp-spec-compliance.md)
     - [API Reference](docs/developers/api-reference.md)
-    - [API Browser](docs/api/browser.md)
     - [Client Examples](docs/developers/client-examples.md)
-    - Building Chat Clients
-        - [Overview](docs/developers/building-chat-clients.md)
-        - [Python (Stdio + Claude)](docs/developers/stdio-anthropic-chatbot.md)
-        - [Python (HTTP + Ollama)](docs/developers/http-ollama-chatbot.md)
 - Contributing
     - [Development Setup](docs/contributing/development.md)
     - [Architecture](docs/contributing/architecture.md)
@@ -72,13 +66,22 @@
 - [Release Notes](docs/changelog.md)
 - [Licence](docs/LICENSE.md)
 
+The online documentation is available at
+[docs.pgedge.com](https://docs.pgedge.com).
+
 The pgEdge Postgres Model Context Protocol (MCP) server enables
 SQL queries against PostgreSQL databases through MCP-compatible
-clients. The Natural Language Agent provides supporting
-functionality that allows you to use natural language to form
-SQL queries.
+clients such as Claude Code, Claude Desktop, and Cursor. The
+MCP client supplies the language model, so you can ask
+questions in natural language and the client forms the SQL
+queries.
 
 > **Supported Versions:** PostgreSQL 14 and higher.
+
+> **Upgrading from 1.x:** Version 2.0.0 removes the bundled CLI
+> client, web client, and LLM proxy. See
+> [Upgrading to 2.0.0](docs/guide/upgrading-2.0.md) before you
+> upgrade.
 
 > **NOT FOR PUBLIC-FACING APPLICATIONS**: This MCP server provides
 > LLMs with read access to your entire database schema and data.
@@ -97,17 +100,15 @@ installation and setup for all supported clients:
 
 | Client | Transport | Best For |
 |--------|-----------|----------|
-| CLI (Stdio) | Stdio | Local single-user development |
-| CLI (HTTP) | HTTP | Multi-user or remote access |
-| Web UI | HTTP | Browser-based chat interface |
 | Claude Code | Stdio | Anthropic CLI agent |
 | Claude Desktop | Stdio | Anthropic desktop app |
 | Cursor | Stdio | AI code editor |
 | Windsurf | Stdio | Codeium code editor |
 | VS Code Copilot | Stdio | GitHub Copilot agent |
 
-For a guided demo with sample data, see the
-[Quickstart Demo with Northwind](docs/guide/quickstart_demo.md).
+To try the server against a sample database with Claude Code
+or Claude Desktop, run the installer scripts in
+[examples/claude-try-it](examples/claude-try-it/README.md).
 
 ## Key Features
 
@@ -119,12 +120,8 @@ For a guided demo with sample data, see the
   and more
 - **Prompts** - Guided workflows for semantic search setup,
   database exploration, query diagnostics, and more
-- **Production Chat Client** - Full-featured Go client with
-  Anthropic prompt caching (90% cost reduction)
-- **HTTP/HTTPS Mode** - Direct API access with user and token
-  authentication
-- **Web Interface** - Modern React-based UI with AI-powered chat
-  for natural language database interaction
+- **HTTP/HTTPS Mode** - Shared access through the `/mcp/v1`
+  endpoint, with OAuth sign-in and API tokens
 - **Docker Support** - Pre-built images on
   [GitHub Container Registry](https://github.com/orgs/pgEdge/packages?repo_name=pgedge-postgres-mcp)
   with Docker Compose deployment
@@ -178,25 +175,13 @@ go test -v -cover ./...
 make lint
 ```
 
-#### Web UI Tests
-
-The web UI has a comprehensive test suite. See
-[web/TEST_SUMMARY.md](web/TEST_SUMMARY.md) for details.
-
-```bash
-cd web
-npm test                # Run all tests
-npm run test:watch      # Watch mode
-npm run test:coverage   # With coverage
-```
-
 ## Security
 
 - Read-only transactions by default (configurable per database); these
   are guardrails, so also connect as a role with read privileges only, as
   described in the
   [Security Guide](docs/guide/security.md#the-limits-of-read-only-mode)
-- User and API token authentication with expiration
+- OAuth sign-in and API token authentication with expiration
 - TLS/HTTPS support
 - SHA256 token hashing
 - File permission enforcement (0600)

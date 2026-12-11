@@ -12,10 +12,18 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/hex"
 	"log"
 )
+
+// passwordFingerprint returns the hex SHA-256 of a stored bcrypt hash.
+func passwordFingerprint(hash string) string {
+	sum := sha256.Sum256([]byte(hash))
+	return hex.EncodeToString(sum[:])
+}
 
 // FingerprintStore records, per user, the fingerprint of the password
 // hash in force when the server last saw that user. The OAuth state in

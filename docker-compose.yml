@@ -1,5 +1,5 @@
 services:
-    # MCP Server - Backend service providing database tools
+    # MCP Server - provides database tools over MCP
     postgres-mcp:
         build:
             context: .
@@ -8,10 +8,12 @@ services:
         ports:
             - "${MCP_SERVER_PORT:-8080}:8080"
         environment:
-            # HTTP mode (required for web client and API access)
+            # HTTP mode (required for access over the network)
             - PGEDGE_HTTP_ENABLED=true
             # Authentication (set to false only for trusted local development)
             - PGEDGE_AUTH_ENABLED=${PGEDGE_AUTH_ENABLED:-true}
+            # OAuth issuer URL; set it to enable OAuth sign-in for users
+            - PGEDGE_AUTH_OAUTH_ISSUER=${PGEDGE_AUTH_OAUTH_ISSUER:-}
             # Database connection (single database)
             - PGEDGE_DB_HOST=${PGEDGE_DB_HOST:-}
             - PGEDGE_DB_PORT=${PGEDGE_DB_PORT:-5432}
@@ -105,22 +107,13 @@ services:
             - PGEDGE_LLM_DB_SWITCHING=${PGEDGE_LLM_DB_SWITCHING:-false}
             # Embedding configuration
             - PGEDGE_EMBEDDING_ENABLED=${PGEDGE_EMBEDDING_ENABLED:-true}
-            - PGEDGE_EMBEDDING_PROVIDER=${PGEDGE_EMBEDDING_PROVIDER:-anthropic}
+            - PGEDGE_EMBEDDING_PROVIDER=${PGEDGE_EMBEDDING_PROVIDER:-ollama}
             - PGEDGE_EMBEDDING_MODEL=${PGEDGE_EMBEDDING_MODEL}
-            - PGEDGE_ANTHROPIC_API_KEY=${PGEDGE_ANTHROPIC_API_KEY}
             - PGEDGE_OPENAI_API_KEY=${PGEDGE_OPENAI_API_KEY}
             - PGEDGE_OLLAMA_URL=${PGEDGE_OLLAMA_URL}
             # Custom base URLs (for proxies or self-hosted endpoints)
-            - PGEDGE_ANTHROPIC_BASE_URL=${PGEDGE_ANTHROPIC_BASE_URL:-}
-            - PGEDGE_OPENAI_BASE_URL=${PGEDGE_OPENAI_BASE_URL:-}
             - PGEDGE_VOYAGE_BASE_URL=${PGEDGE_VOYAGE_BASE_URL:-}
             - PGEDGE_OPENAI_EMBEDDING_BASE_URL=${PGEDGE_OPENAI_EMBEDDING_BASE_URL:-}
-            # LLM proxy configuration (for web client chat)
-            - PGEDGE_LLM_ENABLED=${PGEDGE_LLM_ENABLED:-true}
-            - PGEDGE_LLM_PROVIDER=${PGEDGE_LLM_PROVIDER:-anthropic}
-            - PGEDGE_LLM_MODEL=${PGEDGE_LLM_MODEL:-claude-sonnet-5-5}
-            - PGEDGE_LLM_MAX_TOKENS=${PGEDGE_LLM_MAX_TOKENS:-4096}
-            - PGEDGE_LLM_TEMPERATURE=${PGEDGE_LLM_TEMPERATURE:-0.7}
             # Knowledgebase configuration
             - PGEDGE_KB_ENABLED=${PGEDGE_KB_ENABLED:-false}
             - PGEDGE_KB_DATABASE_PATH=${PGEDGE_KB_DATABASE_PATH:-}
@@ -143,19 +136,17 @@ services:
             - PGEDGE_AUTH_MAX_FAILED_ATTEMPTS_BEFORE_LOCKOUT=${PGEDGE_AUTH_MAX_FAILED_ATTEMPTS_BEFORE_LOCKOUT:-0}
             - PGEDGE_AUTH_RATE_LIMIT_WINDOW_MINUTES=${PGEDGE_AUTH_RATE_LIMIT_WINDOW_MINUTES:-15}
             - PGEDGE_AUTH_RATE_LIMIT_MAX_ATTEMPTS=${PGEDGE_AUTH_RATE_LIMIT_MAX_ATTEMPTS:-10}
-            # Data directory for conversation history and preferences
+            # Data directory for the authentication database
             - PGEDGE_DATA_DIR=/app/data
             # Debugging
             - PGEDGE_DEBUG=${PGEDGE_DEBUG:-false}
             - PGEDGE_DB_LOG_LEVEL=${PGEDGE_DB_LOG_LEVEL:-none}
-            - PGEDGE_LLM_LOG_LEVEL=${PGEDGE_LLM_LOG_LEVEL:-none}
             - PGEDGE_TRACE_FILE=${PGEDGE_TRACE_FILE:-}
         volumes:
             # Persistent data volume for:
-            # - Authentication tokens (tokens.json)
-            # - User credentials (users.json)
-            # - Conversation history (conversations.db)
-            # - User preferences
+            # - Authentication tokens (tokens.json) and users (users.json),
+            #   written by the init script from INIT_TOKENS and INIT_USERS
+            # - The authentication database (auth.db), when OAuth is enabled
             - mcp-data:/app/data
         networks:
             - pgedge-network
@@ -166,57 +157,6 @@ services:
             timeout: 5s
             retries: 3
             start_period: 10s
-
-    # Web Client - Browser-based chat interface
-    web-client:
-        build:
-            context: .
-            dockerfile: Dockerfile.web
-        container_name: pgedge-nla-web-client
-        ports:
-            - "${WEB_CLIENT_PORT:-8081}:8081"
-        depends_on:
-            postgres-mcp:
-                condition: service_healthy
-        networks:
-            - pgedge-network
-        restart: unless-stopped
-        healthcheck:
-            test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081/health || curl -fsS -o /dev/null http://127.0.0.1:8081/health"]
-            interval: 10s
-            timeout: 5s
-            retries: 3
-            start_period: 10s
-
-    # CLI Client - Interactive command-line interface (optional)
-    # Uncomment to run the CLI client in a container
-    # Note: For interactive use, you'll want to run this with:
-    #   docker-compose run --rm cli-client
-    # cli-client:
-    #     build:
-    #         context: .
-    #         dockerfile: Dockerfile.cli
-    #     container_name: pgedge-nla-cli-client
-    #     stdin_open: true
-    #     tty: true
-    #     environment:
-    #         # MCP connection
-    #         - PGEDGE_MCP_MODE=http
-    #         - PGEDGE_MCP_URL=http://postgres-mcp:8080
-    #         - PGEDGE_MCP_TOKEN=${MCP_CLIENT_TOKEN}
-    #         # LLM configuration
-    #         - PGEDGE_LLM_PROVIDER=${PGEDGE_LLM_PROVIDER:-anthropic}
-    #         - PGEDGE_LLM_MODEL=${PGEDGE_LLM_MODEL}
-    #         - PGEDGE_ANTHROPIC_API_KEY=${PGEDGE_ANTHROPIC_API_KEY}
-    #         - PGEDGE_OPENAI_API_KEY=${PGEDGE_OPENAI_API_KEY}
-    #         - PGEDGE_OLLAMA_URL=${PGEDGE_OLLAMA_URL}
-    #         # UI configuration
-    #         - NO_COLOR=${NO_COLOR:-}
-    #     depends_on:
-    #         postgres-mcp:
-    #             condition: service_healthy
-    #     networks:
-    #         - pgedge-network
 
 volumes:
     mcp-data:

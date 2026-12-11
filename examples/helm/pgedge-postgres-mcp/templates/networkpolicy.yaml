@@ -1,0 +1,29 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $controller := .Values.networkPolicy.ingressController }}
+{{- if not $controller }}
+{{- fail "networkPolicy.ingressController must select the ingress controller (namespaceSelector and/or podSelector); set networkPolicy.enabled=false to skip the policy" }}
+{{- end }}
+# Only the ingress controller may reach the server. This also stops
+# anything else in the cluster from setting X-Forwarded-For on a request the
+# server would then trust.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "pgedge-postgres-mcp.fullname" . }}-server
+  labels:
+    {{- include "pgedge-postgres-mcp.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "pgedge-postgres-mcp.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: server
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - {{ toYaml $controller | indent 6 | trim }}
+    ports:
+    - protocol: TCP
+      port: 8080
+{{- end }}

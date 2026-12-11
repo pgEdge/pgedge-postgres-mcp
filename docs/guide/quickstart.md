@@ -1,17 +1,27 @@
 # Quick Start
 
 Get the pgEdge Postgres MCP Server running with your
-preferred client in minutes.
+preferred MCP client in minutes. The server works with
+Claude Code, Codex, OpenCode, Claude Desktop, Cursor, and
+other MCP clients; the client supplies the language model.
+
+For the fastest start with Claude Code or Claude Desktop,
+run the one-command installer in
+[examples/claude-try-it](https://github.com/pgEdge/pgedge-postgres-mcp/tree/main/examples/claude-try-it);
+the installer downloads the server, can start a demo
+database, and configures both clients.
 
 ## Prerequisites
 
 Every setup requires the following:
 
 - A PostgreSQL 14+ database that is running and accessible.
-- An LLM API key from
-  [Anthropic](https://console.anthropic.com/),
-  [OpenAI](https://platform.openai.com/), or a local
-  [Ollama](https://ollama.ai/) installation.
+- An MCP client, such as
+  [Claude Code](https://docs.anthropic.com/en/docs/claude-code),
+  [Codex](https://github.com/openai/codex),
+  [OpenCode](https://opencode.ai/),
+  [Claude Desktop](https://claude.ai/download), or
+  [Cursor](https://cursor.com/).
 - The MCP server binary, Docker image, or package (see
   below).
 
@@ -141,8 +151,7 @@ databases:
       # pool_min_conns: 0
       # pool_max_conn_idle_time: "30m"
 
-# HTTP server (enable for Web UI, CLI HTTP mode,
-# or API access)
+# HTTP server (enable for remote or multi-user access)
 # http:
 #     enabled: true
 #     address: ":8080"
@@ -157,18 +166,6 @@ databases:
 #         max_failed_attempts_before_lockout: 0
 #         rate_limit_window_minutes: 15
 #         rate_limit_max_attempts: 10
-
-# LLM proxy (required for the Web UI only)
-# llm:
-#     enabled: false
-#     provider: "anthropic"
-#     model: "claude-sonnet-5-5"
-#     anthropic_api_key_file: "~/.anthropic-api-key"
-#     # anthropic_base_url: ""
-#     # openai_api_key_file: "~/.openai-api-key"
-#     # openai_base_url: ""
-#     # ollama_url: "http://localhost:11434"
-#     # max_tokens: 4096
 
 # Embedding generation (for the generate_embedding tool)
 # embedding:
@@ -230,434 +227,27 @@ in the corresponding section.
 
 | Client | Transport | Best For |
 |--------|-----------|----------|
-| [CLI (Stdio)](#cli-stdio) | Stdio | Local single-user development |
-| [CLI (HTTP)](#cli-http) | HTTP | Multi-user or remote access |
-| [Web UI](#web-ui) | HTTP | Browser-based chat interface |
 | [Claude Code](#claude-code) | Stdio | Anthropic CLI agent |
 | [Claude Desktop](#claude-desktop) | Stdio | Anthropic desktop app |
 | [Cursor](#cursor) | Stdio | AI code editor |
 | [Windsurf](#windsurf) | Stdio | Codeium code editor |
 | [VS Code Copilot](#vs-code-copilot) | Stdio | GitHub Copilot agent |
 
----
-
-## CLI (Stdio)
-
-The CLI client connects to the MCP server as a local
-subprocess. This mode is ideal for single-user development.
-
-=== "pgEdge Packages"
-
-    Install the CLI client from the pgEdge repository
-    (configured in [Prerequisites](#obtaining-the-mcp-server)):
-
-    ```bash
-    # Debian/Ubuntu: sudo apt-get install -y pgedge-nla-cli
-    # RHEL/Rocky:    sudo dnf install -y pgedge-nla-cli
-    ```
-
-    Set your LLM API key and start the CLI:
-
-    ```bash
-    export PGEDGE_ANTHROPIC_API_KEY=sk-ant-...
-
-    pgedge-nla-cli \
-        -mcp-mode stdio \
-        -mcp-server-path /usr/bin/pgedge-postgres-mcp \
-        -mcp-server-config /etc/pgedge/postgres-mcp.yaml
-    ```
-
-=== "GitHub Release"
-
-    Download the latest CLI release for your platform from the
-    [GitHub Releases](https://github.com/pgEdge/pgedge-postgres-mcp/releases)
-    page. Extract the archive and add the `pgedge-nla-cli` binary
-    to your path.
-
-    ```bash
-    # Example for Linux amd64
-    tar xzf pgedge-postgres-mcp-cli_linux_amd64.tar.gz
-    chmod +x pgedge-nla-cli
-    ```
-
-    Set your LLM API key and start the CLI, pointing it at
-    the server binary and your configuration file:
-
-    ```bash
-    export PGEDGE_ANTHROPIC_API_KEY=sk-ant-...
-
-    ./pgedge-nla-cli \
-        -mcp-mode stdio \
-        -mcp-server-path ./pgedge-postgres-mcp \
-        -mcp-server-config ./postgres-mcp.yaml
-    ```
-
-=== "Docker"
-
-    The CLI client launches the MCP server as a local
-    subprocess and requires a binary on disk. Use
-    **pgEdge Packages**, **GitHub Release**, or
-    **Build from Source** to obtain the binary.
-
-=== "Build from Source"
-
-    Build both the server and CLI client, then run:
-
-    ```bash
-    make build
-    export PGEDGE_ANTHROPIC_API_KEY=sk-ant-...
-
-    ./bin/pgedge-nla-cli \
-        -mcp-mode stdio \
-        -mcp-server-path ./bin/pgedge-postgres-mcp \
-        -mcp-server-config ./bin/postgres-mcp.yaml
-    ```
-
-    By default, the CLI looks for the server binary and
-    `postgres-mcp.yaml` in the `bin/` directory.
-
-**Verify the setup** by typing a question at the prompt:
-
-```
-You: What tables are in my database?
-```
-
-The client should list your database tables. For full CLI
-documentation, see the
-[CLI Client Guide](cli-client.md).
-
----
-
-## CLI (HTTP)
-
-The CLI client connects to a running MCP server over HTTP.
-This mode supports multiple concurrent users and remote
-access. Authentication is enabled by default, so you must
-create a user account before starting the server.
-
-=== "pgEdge Packages"
-
-    Install the CLI client from the pgEdge repository
-    (configured in [Prerequisites](#obtaining-the-mcp-server)):
-
-    ```bash
-    # Debian/Ubuntu: sudo apt-get install -y pgedge-nla-cli
-    # RHEL/Rocky:    sudo dnf install -y pgedge-nla-cli
-    ```
-
-    Create a user account, start the server, then connect
-    the CLI:
-
-    ```bash
-    # Create a user account (runs and exits)
-    sudo pgedge-postgres-mcp \
-        -config /etc/pgedge/postgres-mcp.yaml \
-        -add-user \
-        -username admin -password secret123
-
-    # Set ownership for the user file
-    sudo chown pgedge:pgedge /etc/pgedge/postgres-mcp-users.yaml
-
-    # Start the server in HTTP mode
-    pgedge-postgres-mcp \
-        -config /etc/pgedge/postgres-mcp.yaml \
-        -http -addr :8080 &
-
-    # Connect the CLI
-    export PGEDGE_ANTHROPIC_API_KEY=sk-ant-...
-
-    pgedge-nla-cli \
-        -mcp-mode http \
-        -mcp-url http://localhost:8080
-    ```
-
-    The CLI prompts for your username and password at
-    startup.
-
-=== "GitHub Release"
-
-    Download the latest CLI release for your platform from the
-    [GitHub Releases](https://github.com/pgEdge/pgedge-postgres-mcp/releases)
-    page. Extract the archive and add the `pgedge-nla-cli` binary
-    to your path.
-
-    ```bash
-    # Example for Linux amd64
-    tar xzf pgedge-postgres-mcp-cli_linux_amd64.tar.gz
-    chmod +x pgedge-nla-cli
-    ```
-
-    Create a user account, start the server, then connect
-    the CLI:
-
-    ```bash
-    # Create a user account (runs and exits)
-    ./pgedge-postgres-mcp \
-        -config ./postgres-mcp.yaml \
-        -add-user \
-        -username admin -password secret123
-
-    # Set permissions for the user file
-    chmod 640 ./postgres-mcp-users.yaml
-
-    # Start the server in HTTP mode
-    ./pgedge-postgres-mcp \
-        -config ./postgres-mcp.yaml \
-        -http -addr :8080 &
-
-    # Connect the CLI
-    export PGEDGE_ANTHROPIC_API_KEY=sk-ant-...
-
-    ./pgedge-nla-cli \
-        -mcp-mode http \
-        -mcp-url http://localhost:8080
-    ```
-
-    The CLI prompts for your username and password at
-    startup.
-
-=== "Docker"
-
-    Clone the repository and use Docker Compose to start
-    the server:
-
-    ```bash
-    git clone \
-        https://github.com/pgEdge/pgedge-postgres-mcp.git
-    cd pgedge-postgres-mcp
-    cp .env.example .env
-    ```
-
-    Edit `.env` and set your database credentials, an LLM
-    API key, and user accounts:
-
-    - `PGEDGE_DB_HOST`, `PGEDGE_DB_PORT`,
-      `PGEDGE_DB_NAME`, `PGEDGE_DB_USER`,
-      `PGEDGE_DB_PASSWORD`
-    - `PGEDGE_ANTHROPIC_API_KEY` or
-      `PGEDGE_OPENAI_API_KEY`
-    - `INIT_USERS=admin:secret123`
-
-    Start the containers:
-
-    ```bash
-    docker compose up -d
-    ```
-
-    The CLI client is not included in the Docker image.
-    Download the `pgedge-nla-cli` binary for your platform
-    from the
-    [GitHub Releases](https://github.com/pgEdge/pgedge-postgres-mcp/releases)
-    page, then connect to the running server:
-
-    ```bash
-    export PGEDGE_ANTHROPIC_API_KEY=sk-ant-...
-
-    ./pgedge-nla-cli \
-        -mcp-mode http \
-        -mcp-url http://localhost:8080
-    ```
-
-    The CLI prompts for your username and password at
-    startup.
-
-=== "Build from Source"
-
-    Build the binaries, create a user account, start the
-    server, then connect the CLI:
-
-    ```bash
-    make build
-
-    # Create a user account (runs and exits)
-    ./bin/pgedge-postgres-mcp \
-        -config ./bin/postgres-mcp.yaml \
-        -add-user \
-        -username admin -password secret123
-
-    # Set permissions for the user file
-    chmod 640 ./postgres-mcp-users.yaml
-
-    # Start the server in HTTP mode
-    ./bin/pgedge-postgres-mcp \
-        -config ./bin/postgres-mcp.yaml \
-        -http -addr :8080 &
-
-    # Connect the CLI
-    export PGEDGE_ANTHROPIC_API_KEY=sk-ant-...
-
-    ./bin/pgedge-nla-cli \
-        -mcp-mode http \
-        -mcp-url http://localhost:8080
-    ```
-
-    The CLI prompts for your username and password at
-    startup.
-
-**Verify the setup** by typing a question at the prompt:
-
-```
-You: What tables are in my database?
-```
-
-For full CLI documentation, see the
-[CLI Client Guide](cli-client.md).
-
----
-
-## Web UI
-
-The web client provides a browser-based chat interface for
-querying your database with natural language. The Web UI
-requires the LLM proxy, so you must uncomment and
-configure the `llm` section in your configuration file
-before starting the server. Authentication is enabled by
-default, so you must also create a user account.
-
-=== "pgEdge Packages"
-
-    Install the Web client from the pgEdge repository
-    (configured in
-    [Prerequisites](#obtaining-the-mcp-server)):
-
-    ```bash
-    # Debian/Ubuntu: sudo apt-get install -y pgedge-nla-web
-    # RHEL/Rocky:    sudo dnf install -y pgedge-nla-web
-    ```
-
-    Create a user account, then start the server in HTTP
-    mode:
-
-    ```bash
-    # Create a user account (runs and exits)
-    sudo pgedge-postgres-mcp \
-        -config /etc/pgedge/postgres-mcp.yaml \
-        -add-user \
-        -username admin -password secret123
-
-    # Set ownership for the user file
-    sudo chown pgedge:pgedge /etc/pgedge/postgres-mcp-users.yaml
-
-    # Start the MCP server (choose one method)
-    # Option 1: Using systemctl (recommended)
-    sudo systemctl start pgedge-postgres-mcp.service
-
-    # Option 2: Manual start
-    # pgedge-postgres-mcp \
-    #     -config /etc/pgedge/postgres-mcp.yaml \
-    #     -http -addr :8080 &
-
-    # Start nginx
-    sudo systemctl start nginx.service
-    ```
-
-    > **Note:** On RHEL/Rocky with SELinux enabled, run
-    > `sudo setsebool -P httpd_can_network_connect 1`
-    > before starting nginx to allow the proxy connection.
-
-    Open `http://localhost:8081` in your browser and log
-    in with the credentials you created.
-
-
-=== "GitHub Release"
-
-    Create a user account, then start the server in HTTP
-    mode:
-
-    ```bash
-    # Create a user account (runs and exits)
-    ./pgedge-postgres-mcp \
-        -config ./postgres-mcp.yaml \
-        -add-user \
-        -username admin -password secret123
-
-    # Set permissions for the user file
-    chmod 640 ./postgres-mcp-users.yaml
-
-    # Start the server in HTTP mode
-    ./pgedge-postgres-mcp \
-        -config ./postgres-mcp.yaml \
-        -http -addr :8080
-    ```
-
-    Verify the server is running:
-
-    ```bash
-    curl http://localhost:8080/health
-    ```
-
-    The standalone binary provides only the MCP API; there
-    is no built-in web interface. Use the CLI client or
-    Docker for the Web GUI.
-
-=== "Docker"
-
-    Clone the repository and use Docker Compose:
-
-    ```bash
-    git clone \
-        https://github.com/pgEdge/pgedge-postgres-mcp.git
-    cd pgedge-postgres-mcp
-    cp .env.example .env
-    ```
-
-    Edit `.env` and set the following variables:
-
-    - `PGEDGE_DB_HOST`, `PGEDGE_DB_PORT`,
-      `PGEDGE_DB_NAME`, `PGEDGE_DB_USER`,
-      `PGEDGE_DB_PASSWORD`
-    - `PGEDGE_ANTHROPIC_API_KEY` or
-      `PGEDGE_OPENAI_API_KEY`
-    - `INIT_USERS=admin:password123`
-
-    Start the containers:
-
-    ```bash
-    docker compose up -d
-    ```
-
-    Open `http://localhost:8081` in your browser and log in
-    with the credentials you configured. Docker Compose
-    maps the web client to port 8081 and the MCP API to
-    port 8080.
-
-=== "Build from Source"
-
-    Build the server, create a user, and start:
-
-    ```bash
-    make build
-
-    # Create a user account (runs and exits)
-    ./bin/pgedge-postgres-mcp \
-        -config ./bin/postgres-mcp.yaml \
-        -add-user \
-        -username admin -password secret123
-
-    # Set permissions for the user file
-    chmod 640 ./postgres-mcp-users.yaml
-
-    # Start the server in HTTP mode
-    ./bin/pgedge-postgres-mcp \
-        -config ./bin/postgres-mcp.yaml \
-        -http -addr :8080
-    ```
-
-    Verify the server is running:
-
-    ```bash
-    curl http://localhost:8080/health
-    ```
-
-    The standalone binary provides only the MCP API; there
-    is no built-in web interface. Use the CLI client or
-    Docker for the Web GUI.
-
-**Verify the setup** by asking "What tables are in my
-database?" using the CLI client or Docker web interface.
-
-For full Web UI documentation, see the
-[Web Client Guide](web-client.md).
+Other MCP clients, such as
+[Codex](https://github.com/openai/codex) and
+[OpenCode](https://opencode.ai/), launch the server in the
+same way: the client runs the `pgedge-postgres-mcp` binary
+with the `-config` flag and talks to the binary over
+`stdio`. Consult the client's own MCP documentation for the
+file that holds its server list.
+
+To share one server between several users or machines, run
+the server in HTTP mode and point each client at the
+`/mcp/v1` endpoint; Claude Code and Claude Desktop can then
+sign in with OAuth. See
+[Authentication - OAuth](auth_oauth.md) and
+[Managing your Services](services_config.md) for the server
+side of that setup.
 
 ---
 

@@ -7,7 +7,7 @@ Postgres MCP Server project.
 
 ### Overview
 
-Code coverage measures which parts of the codebase are exercised by tests. The Postgres MCP Server uses Go's built-in coverage tools for GoLang projects and Jest for React projects.
+Code coverage measures which parts of the codebase are exercised by tests. The Postgres MCP Server uses Go's built-in coverage tools.
 
 ### Coverage Goals
 
@@ -567,51 +567,6 @@ go tool cover -func=coverage.out | grep total | awk '{print $3}' | sed 's/%//' |
       exit 1
     fi
 ```
-
-## React Coverage (Planned)
-
-### Jest Configuration
-
-```javascript
-// jest.config.js
-module.exports = {
-    collectCoverageFrom: [
-        'src/**/*.{js,jsx,ts,tsx}',
-        '!src/**/*.test.{js,jsx,ts,tsx}',
-        '!src/index.tsx',
-        '!src/**/*.d.ts',
-    ],
-    coverageThreshold: {
-        global: {
-            branches: 80,
-            functions: 80,
-            lines: 80,
-            statements: 80,
-        },
-    },
-    coverageReporters: ['text', 'html', 'lcov'],
-};
-```
-
-### Running React Coverage
-
-```bash
-cd client
-npm test -- --coverage
-
-# Generate HTML report
-npm test -- --coverage --coverageReporters=html
-
-# Open report
-open coverage/index.html
-```
-
-### Coverage Metrics
-
-**Lines**: Percentage of code lines executed
-**Branches**: Percentage of conditional branches taken
-**Functions**: Percentage of functions called
-**Statements**: Percentage of statements executed
 
 ## Best Practices
 

@@ -1,0 +1,22 @@
+{{- if and .Values.server.persistence.enabled (not .Values.server.persistence.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "pgedge-postgres-mcp.fullname" . }}-server-data
+  labels:
+    {{- include "pgedge-postgres-mcp.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+  # Keep users, tokens and history through helm uninstall; delete the claim
+  # by hand to discard them.
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- if .Values.server.persistence.storageClass }}
+  storageClassName: {{ .Values.server.persistence.storageClass }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.server.persistence.size }}
+{{- end }}

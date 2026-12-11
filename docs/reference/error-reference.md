@@ -116,8 +116,8 @@ token:
 }
 ```
 
-Generate a new token with the `-add-token` flag or
-re-authenticate to obtain a fresh session token.
+Generate a new token with the `-add-token` flag, or sign
+in through OAuth again to obtain a new access token.
 
 For security, the server returns the same 401 status for
 missing, invalid, and expired tokens. Clients cannot
@@ -321,74 +321,22 @@ base for relevant documentation.
 - The tool requires the `query` parameter when not listing
   products.
 
-### authenticate_user Errors
+### select_database_connection Errors
 
-The `authenticate_user` tool validates user credentials and
-returns a session token.
+The `select_database_connection` tool switches the database used by the
+caller's token. The tool exists only when `llm_connection_selection` is
+enabled.
 
-- The tool returns "invalid username or password" when the
-  credentials do not match a stored user.
-- The tool returns the same "invalid username or password" error
-  for a disabled account, so the response does not reveal whether
-  an account exists or is disabled.
-
-## Database Access Errors
-
-The database management API provides endpoints for listing and
-selecting databases. These endpoints return JSON responses with
-a `success` field.
-
-### GET /api/databases
-
-The list endpoint returns all databases accessible to the
-current token. The following error may occur.
-
-- The server returns HTTP 401 when the request lacks a valid
-  authentication token.
-
-### POST /api/databases/select
-
-The select endpoint switches the active database for the
-current session. The following errors may occur.
-
-- The server returns HTTP 400 when the request body is invalid
-  or the database name is empty.
-- The server returns HTTP 403 when the user lacks access to
-  the requested database.
-- The server returns HTTP 403 when an API token is bound to a
-  different database.
-- The server returns HTTP 404 when the specified database name
-  does not match any configured database.
-
-In the following example, the server returns a 403 error for
-a database access violation:
-
-```json
-{
-    "success": false,
-    "error": "Access denied to this database"
-}
-```
-
-In the following example, the server returns a 400 error for
-a missing database name:
-
-```json
-{
-    "success": false,
-    "error": "Database name is required"
-}
-```
-
-In the following example, the server returns a 403 error for
-a token bound to another database:
-
-```json
-{
-    "success": false,
-    "error": "API token is bound to a different database"
-}
-```
+- The tool returns "Missing or invalid 'name' parameter" when the
+  `name` argument is absent or empty.
+- The tool returns "Access denied to database" with the database
+  name when the database is not configured, when the caller cannot
+  access the database, when an API token is bound to a different
+  database, or when the database sets `allow_llm_switching: false`.
+  The single message avoids revealing whether the database exists.
+- The tool returns "Failed to connect to database" when the server
+  cannot connect to the requested database; the current selection
+  does not change.
 
 ## Resource Errors
 

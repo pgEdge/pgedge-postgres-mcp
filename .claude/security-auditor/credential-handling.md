@@ -1,261 +1,110 @@
 # Credential Handling
 
 This document describes how credentials and secrets are managed in the pgEdge
-Postgres MCP Server.
+Postgres MCP Server as of 2.0. The server has no bundled clients, no REST
+`/api` endpoints, and no password-login sessions; HTTP requests authenticate
+with an API token or an OAuth 2.0 access token only.
 
-## Password Storage
+## Authentication Methods
 
-### User Passwords
+`internal/auth/validator.go` checks each bearer token against the enabled
+methods, in order (`http.auth.methods`):
 
-**Location:** `/internal/auth/` and `/internal/database/users.go`
+| Method | Credential | Where it lives |
+|--------|------------|----------------|
+| API tokens | Random bearer token | Token file (`http.auth.token_file`) |
+| OAuth | Access token issued by `internal/oauth` | `auth.db` in `data_dir` |
 
-**Approach:**
+`authenticate_user`, `password_login` and session tokens were removed in
+2.0. The `sessions` table in `auth.db` is kept only so that a 1.2 server can
+still open the file; nothing reads or writes it.
 
-- Passwords hashed before storage
-- Hash algorithm: bcrypt or SHA256 (verify current implementation)
-- Salt: Included in bcrypt; separate for SHA256
-- Never stored in plaintext
+## User Passwords
 
-**Verification flow:**
+**Location:** `internal/auth/users.go` (user file,
+`http.auth.user_file`, default `postgres-mcp-users.yaml`).
 
-```
-User submits password
-        │
-        ▼
-Hash submitted password
-        │
-        ▼
-Compare with stored hash
-(constant-time comparison)
-        │
-        ▼
-Return success/failure
-(no timing difference)
-```
+- Hashed with bcrypt at `BcryptCost` (12); never stored in plaintext.
+- Used only by the OAuth login and device verification forms
+  (`internal/oauth/authenticator.go` wraps `UserStore.VerifyCredentials`).
+  Without OAuth active, users in the file cannot sign in at all; the server
+  logs a startup warning (`config.UnusedUsersWarning`).
+- Unknown and disabled usernames are compared against a dummy bcrypt hash
+  so that response time does not reveal which usernames exist.
+- Failed attempts are counted per user (automatic lockout via
+  `max_failed_attempts_before_lockout`) and per client IP address
+  (`rate_limiter.go`).
+- `fingerprints.go` records a SHA-256 of each stored bcrypt hash in
+  `auth.db`; when a password changes or a user is removed or disabled, the
+  user's OAuth tokens are revoked, including changes made whilst the server
+  was stopped.
+- The file is written with mode `0600`.
 
-**Security requirements:**
+## API Tokens
 
-- [ ] Use bcrypt with cost factor >= 10
-- [ ] Or use SHA256 with unique salt per password
-- [ ] Comparison must be constant-time
-- [ ] Failed attempts must not reveal valid usernames
+**Location:** `internal/auth/auth.go` (token file, default
+`postgres-mcp-tokens.yaml`), managed with the server's `-add-token`,
+`-remove-token` and `-list-tokens` flags (`cmd/pgedge-pg-mcp-svr/tokens.go`).
 
-## Token Management
+- Generated from 32 bytes of `crypto/rand`, base64url encoded.
+- Stored only as a SHA-256 hash; the plaintext is shown once at creation.
+- Optional expiry; expired tokens are rejected and cleaned up.
+- Optionally bound to a single database (`database` field), enforced by
+  `internal/auth/access.go`.
+- The file is watched (`watcher.go`) and reloaded on change, so tokens can
+  be added without a restart. The file is written with mode `0600`.
 
-### Service Tokens
+## OAuth Tokens
 
-**Location:** Database table `service_tokens`
+**Location:** `internal/oauth/` with persistence in `persist_sqlite.go`
+(`auth.db`, opened by `internal/authdb` only when OAuth is active).
 
-**Properties:**
-
-- Long-lived tokens for automated access
-- Generated with crypto/rand
-- Stored as SHA256 hash (not plaintext)
-- Associated with specific privileges
-
-**Generation:**
-
-```go
-// Expected pattern
-token := make([]byte, 32)
-_, err := crypto_rand.Read(token)
-// Store SHA256(token), return hex(token) to user
-```
-
-### User Tokens
-
-**Location:** Database table `user_tokens`
-
-**Properties:**
-
-- May be time-limited
-- Scoped to specific connections/MCP items
-- Stored as SHA256 hash
-
-**Scoping tables:**
-
-- `user_token_connection_scope` - Limits connection access
-- `user_token_mcp_scope` - Limits MCP tool/resource access
-
-### Session Tokens
-
-**Location:** `/internal/auth/sessions.go`
-
-**Properties:**
-
-- Short-lived (session duration)
-- Invalidated on logout
-- Associated with user account
+- Authorisation codes, device codes, access tokens and refresh tokens are
+  stored as hashes, never in plaintext.
+- PKCE with `S256` is mandatory; clients are public (no client secrets).
+- Clients come only from dynamic client registration. The redirect URI on
+  every authorisation request must match both the client's registered URIs
+  and the current `http.auth.oauth.allowed_redirect_uris`.
+- Refresh tokens rotate; reuse of a rotated refresh token revokes the
+  family.
 
 ## Database Connection Credentials
 
-### Storage
-
-**Location:** Database table `connections`, `/internal/database/`
-
-**Approach:**
-
-- Connection passwords encrypted at rest
-- Encryption key from configuration/environment
-- Decrypted only when connection is established
-
-**Flow:**
-
-```
-Password provided
-        │
-        ▼
-Encrypt with AES/similar
-        │
-        ▼
-Store encrypted blob
-        │
-        ▼
-(On connection)
-        │
-        ▼
-Decrypt with key
-        │
-        ▼
-Use for PostgreSQL auth
-        │
-        ▼
-Clear from memory
-```
-
-### Connection Strings
+Database passwords come from the configuration file (`databases[].password`),
+`PGEDGE_DB_PASSWORD`/`PGPASSWORD`, or `.pgpass`; client certificates come
+from `sslcert`/`sslkey`. They are not encrypted at rest by the server, so
+protect the configuration file with filesystem permissions. The
+`secret_file` setting is still parsed but no code reads it.
 
 **Security requirements:**
 
-- [ ] Never log full connection strings
-- [ ] Sanitize connection errors (remove password)
-- [ ] Clear credentials from memory after use
-- [ ] Encryption key not in source code
-
-## Secret Configuration
-
-### Environment Variables
-
-**Preferred method for secrets:**
-
-```bash
-# Server configuration
-DATABASE_URL=postgres://...
-ENCRYPTION_KEY=...
-JWT_SECRET=...
-
-# Never in code or config files
-```
-
-### Configuration Files
-
-**If secrets must be in files:**
-
-- [ ] File permissions restricted (600 or 400)
-- [ ] Not committed to version control
-- [ ] Encrypted if possible
-- [ ] Loaded once at startup
+- [ ] Never log full connection strings or passwords
+- [ ] Sanitise connection errors before returning them to a client
+- [ ] Keep secrets out of committed configuration
 
 ## Logging Safety
 
-### What Must NOT Be Logged
-
-```go
-// NEVER log these:
-log.Printf("Password: %s", password)
-log.Printf("Token: %s", token)
-log.Printf("Connection: %s", connectionString)  // Contains password
-log.Printf("Request body: %v", request)  // May contain credentials
-```
-
-### Safe Logging Patterns
-
-```go
-// Log sanitized versions:
-log.Printf("Auth attempt for user: %s", username)
-log.Printf("Connection to host: %s", hostname)  // No password
-log.Printf("Token prefix: %s...", token[:8])  // Partial only for debugging
-```
-
-### Connection String Sanitization
-
-```go
-// Before logging connection errors:
-func sanitizeConnString(conn string) string {
-    // Remove password portion
-    // postgres://user:PASSWORD@host/db -> postgres://user:***@host/db
-}
-```
+- Startup warnings about removed settings name the setting, never its
+  value (`internal/config/removed.go`).
+- The trace file (`trace_file`) redacts credentials; `trace_metadata_only`
+  drops payloads entirely (`internal/tracing`).
+- Never log tokens, passwords, connection strings or request bodies that
+  may hold credentials.
 
 ## Error Message Safety
 
-### External Error Messages
-
-```go
-// BAD - Leaks information
-return fmt.Errorf("user '%s' not found", username)
-return fmt.Errorf("invalid password for user '%s'", username)
-return fmt.Errorf("connection to %s failed: %v", connStr, err)
-
-// GOOD - Generic messages
-return errors.New("invalid credentials")
-return errors.New("authentication failed")
-return errors.New("connection failed")
-```
-
-### Internal vs External
-
-```go
-// Log detailed error internally
-log.Error("auth failed", "user", username, "reason", err)
-
-// Return generic error to user
-return errors.New("authentication failed")
-```
-
-## Key Rotation
-
-### Token Rotation
-
-- User tokens: User can regenerate
-- Service tokens: Admin can regenerate
-- Old tokens invalidated immediately
-
-### Encryption Key Rotation
-
-- Requires re-encryption of all stored credentials
-- Process should be documented
-- Zero-downtime rotation preferred
-
-## Audit Requirements
-
-### What to Audit
-
-- [ ] Token creation/deletion
-- [ ] Failed authentication attempts
-- [ ] Privilege changes
-- [ ] Connection credential changes
-- [ ] Admin operations
-
-### Audit Log Location
-
-- Database audit tables (if implemented)
-- Application logs (sanitized)
+- Authentication failures return a generic 401 with a
+  `WWW-Authenticate` challenge; they must not reveal whether a token or
+  username exists.
+- OAuth errors that concern an untrusted client or redirect URI must not
+  redirect the browser (`validateAuthorize` in
+  `internal/oauth/authorize.go`).
 
 ## Security Testing
 
-### Credential Tests
-
-```go
-// Test that passwords are hashed
-func TestPasswordNotStoredPlaintext(t *testing.T)
-
-// Test token generation randomness
-func TestTokenRandomness(t *testing.T)
-
-// Test credential not in logs
-func TestNoCredentialsInLogs(t *testing.T)
-
-// Test error message safety
-func TestGenericErrorMessages(t *testing.T)
-```
+- `internal/auth/*_test.go` covers token hashing, expiry, user lockout,
+  login timing, rate limiting and revocation.
+- `internal/oauth/*_test.go` covers PKCE, redirect URI matching,
+  CSRF, refresh rotation and persistence.
+- `internal/auth/removed_paths_test.go` checks that the removed `/api`
+  paths are no longer exempt from authentication.

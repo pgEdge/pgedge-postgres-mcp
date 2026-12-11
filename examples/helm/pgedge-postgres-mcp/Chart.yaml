@@ -1,0 +1,19 @@
+apiVersion: v2
+name: pgedge-postgres-mcp
+description: pgEdge Postgres MCP Server
+type: application
+version: 1.2.0
+appVersion: "1.2.0"
+kubeVersion: ">=1.21.0-0"
+keywords:
+  - postgresql
+  - mcp
+  - ai
+  - database
+maintainers:
+  - name: pgEdge
+    email: support@pgedge.com
+    url: https://pgedge.com
+home: https://github.com/pgEdge/pgedge-postgres-mcp
+sources:
+  - https://github.com/pgEdge/pgedge-postgres-mcp

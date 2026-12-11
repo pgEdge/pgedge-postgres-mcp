@@ -98,7 +98,7 @@ knowledgebase:
     embedding_provider: "voyage"  # or "openai", "gemini", "ollama"
     embedding_model: "voyage-3"
 
-    # API keys (independent from embedding and LLM sections)
+    # API keys (independent from the embedding section)
     # Option 1: API key file (RECOMMENDED)
     embedding_voyage_api_key_file: "~/.voyage-api-key"
     # embedding_openai_api_key_file: "~/.openai-api-key"

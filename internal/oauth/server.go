@@ -43,9 +43,8 @@ type Options struct {
 	// because these endpoints are metered rather than guarded: every
 	// request counts, successful or not, so sharing RateLimiter's
 	// budget would let a handful of anonymous requests lock every user
-	// out of password login, the authenticate_user tool and
-	// /api/user/info. May be nil, in which case neither endpoint is
-	// throttled (as in most tests).
+	// out of the login form. May be nil, in which case neither endpoint
+	// is throttled (as in most tests).
 	AnonymousRateLimiter *auth.RateLimiter
 
 	// SubjectActive reports whether an authenticated subject (a
@@ -69,11 +68,6 @@ type Options struct {
 	// trusted proxy configuration. May be nil, in which case
 	// auth.ExtractIPAddress is used directly.
 	ClientIP *auth.ClientIPResolver
-
-	// ExtraRedirects lists additional redirect URIs to accept beyond
-	// Config.AllowedRedirectURIs, such as http.allowed_origins plus
-	// "/oauth/callback", added by main.
-	ExtraRedirects []string
 
 	// DB, when set, is an auth.db opened with authdb.Open; the OAuth
 	// store then persists its state to it and starts from what it

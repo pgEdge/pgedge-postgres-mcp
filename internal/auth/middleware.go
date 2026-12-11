@@ -11,10 +11,8 @@
 package auth
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 )
 
@@ -28,7 +26,7 @@ const (
 	// IPAddressContextKey is the context key for storing the client IP address
 	IPAddressContextKey contextKey = "ip_address"
 
-	// UsernameContextKey is the context key for storing the session username
+	// UsernameContextKey is the context key for storing the authenticated username
 	UsernameContextKey contextKey = "username"
 
 	// IsAPITokenContextKey is the context key for indicating if auth was via API token
@@ -36,17 +34,6 @@ const (
 
 	// HealthCheckPath is the path for the health check endpoint (bypasses authentication)
 	HealthCheckPath = "/health"
-
-	// UserInfoPath is the path for the user info endpoint (bypasses auth to return auth status)
-	UserInfoPath = "/api/user/info"
-
-	// LogoutPath is the path that ends the presented password-login
-	// session. It bypasses auth so that it answers 204 whether or not
-	// the token is still live, which gives no oracle for its validity.
-	LogoutPath = "/api/user/logout"
-
-	// OpenAPIPath is the path for the OpenAPI specification endpoint (public for API discoverability)
-	OpenAPIPath = "/api/openapi.json"
 
 	// OAuthMetadataPath and OAuthProtectedResourcePath are the two
 	// RFC 8414 and RFC 9728 discovery documents. They bypass
@@ -78,7 +65,7 @@ func GetIPAddressFromContext(ctx context.Context) string {
 	return ""
 }
 
-// GetUsernameFromContext retrieves the session username from the request context
+// GetUsernameFromContext retrieves the authenticated username from the request context
 // Returns empty string if no username is found (e.g., API token or unauthenticated request)
 func GetUsernameFromContext(ctx context.Context) string {
 	if username, ok := ctx.Value(UsernameContextKey).(string); ok {
@@ -88,7 +75,7 @@ func GetUsernameFromContext(ctx context.Context) string {
 }
 
 // IsAPITokenFromContext checks if the request was authenticated via API token
-// Returns false if not set (e.g., session token or unauthenticated request)
+// Returns false if not set (e.g., an OAuth token or unauthenticated request)
 func IsAPITokenFromContext(ctx context.Context) bool {
 	if isAPIToken, ok := ctx.Value(IsAPITokenContextKey).(bool); ok {
 		return isAPIToken
@@ -122,8 +109,8 @@ func ExtractIPAddress(r *http.Request) string {
 	return (*ClientIPResolver)(nil).Resolve(r)
 }
 
-// AuthMiddleware creates an HTTP middleware that validates API tokens,
-// session tokens and OAuth access tokens through v, subject to the
+// AuthMiddleware creates an HTTP middleware that validates API tokens and
+// OAuth access tokens through v, subject to the
 // credential kinds v.Methods enables.
 func AuthMiddleware(v *Validator, enabled bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -140,13 +127,6 @@ func AuthMiddleware(v *Validator, enabled bool) func(http.Handler) http.Handler 
 					next.ServeHTTP(w, r)
 					return
 				}
-			}
-
-			// Check if this is an authenticate_user tool call (which should
-			// bypass auth, but only when password login is enabled)
-			if v.Methods.PasswordLogin && isAuthenticateUserCall(r) {
-				next.ServeHTTP(w, r)
-				return
 			}
 
 			unauthorized := func(message string) {
@@ -180,49 +160,4 @@ func AuthMiddleware(v *Validator, enabled bool) func(http.Handler) http.Handler 
 			next.ServeHTTP(w, r)
 		})
 	}
-}
-
-// isAuthenticateUserCall checks if the request is a tools/call for authenticate_user
-// This function reads and restores the request body
-func isAuthenticateUserCall(r *http.Request) bool {
-	// Defensive nil check for request
-	if r == nil {
-		return false
-	}
-
-	// Defensive nil check for request body
-	if r.Body == nil {
-		return false
-	}
-
-	// Read the body with a size limit to prevent memory exhaustion.
-	// The limit matches MaxRequestBodySize (10MB) from the HTTP server.
-	const maxBodySize = 10 * 1024 * 1024
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodySize+1))
-	if err != nil {
-		return false
-	}
-	defer func() {
-		// Restore the body for the next handler
-		r.Body = io.NopCloser(bytes.NewBuffer(body))
-	}()
-
-	// Parse as JSON-RPC request
-	var req struct {
-		Method string                 `json:"method"`
-		Params map[string]interface{} `json:"params"`
-	}
-
-	if err := json.Unmarshal(body, &req); err != nil {
-		return false
-	}
-
-	// Check if it's a tools/call for authenticate_user
-	if req.Method == "tools/call" {
-		if name, ok := req.Params["name"].(string); ok {
-			return name == "authenticate_user"
-		}
-	}
-
-	return false
 }

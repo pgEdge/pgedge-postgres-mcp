@@ -217,7 +217,7 @@ secret_file: ""
 #
 # Access Control:
 #   - available_to_users: List of usernames that can access this database
-#   - Empty list = available to all session users
+#   - Empty list = available to all users who sign in through OAuth
 #   - API tokens are bound to a specific database via the token's database field
 #   - In STDIO mode or --no-auth mode, all databases are available (no restrictions)
 databases:
@@ -289,8 +289,7 @@ databases:
       # Allow the LLM to discover and switch to this database
       # Only applies when builtins.tools.llm_connection_selection is enabled
       # Default: true (the LLM can see and switch to this database)
-      # Set to false to hide the database from LLM switching tools;
-      # manual switching via CLI commands or web UI is unaffected.
+      # Set to false to hide the database from LLM switching tools.
       # allow_llm_switching: true
 
       # PL languages allowed for custom tool execution
@@ -369,195 +368,6 @@ embedding:
     ollama_url: "http://localhost:11434"
 
 # ============================================================================
-# LLM CONFIGURATION (for web client chat proxy)
-# ============================================================================
-# This is only needed when running in HTTP mode for the web client
-# When running in stdio mode (CLI), this is not used - the CLI client
-# manages its own LLM connection
-llm:
-    # Enable LLM proxy for web clients
-    # Default: false (disabled for stdio mode)
-    enabled: false
-
-    # LLM provider: "anthropic", "openai", "gemini", or "ollama"
-    # Default: anthropic
-    provider: "anthropic"
-
-    # Model name (provider-specific)
-    # Anthropic: claude-sonnet-5-5, claude-opus-5-5
-    # OpenAI: gpt-6-luna, gpt-5-main, gpt-4-turbo
-    # Gemini: gemini-2.5-flash, gemini-2.5-pro
-    # Ollama: llama3, llama3.1, mistral
-    # Default: claude-sonnet-5-5, whatever the provider; set a model
-    # explicitly when using any provider other than anthropic
-    model: "claude-sonnet-5-5"
-
-    # API key configuration (see notes below for priority)
-    # For Anthropic
-    anthropic_api_key_file: "~/.anthropic-api-key"
-    # anthropic_api_key: ""  # Not recommended - use file or env var
-
-    # Optional: Custom Anthropic API base URL (for proxies)
-    # Leave empty to use default (https://api.anthropic.com)
-    # anthropic_base_url: "https://your-proxy.example.com"
-
-    # For OpenAI
-    openai_api_key_file: "~/.openai-api-key"
-    # openai_api_key: ""  # Not recommended - use file or env var
-
-    # Optional: Custom OpenAI API base URL (for proxies)
-    # Leave empty to use default (https://api.openai.com)
-    # openai_base_url: "https://your-proxy.example.com"
-
-    # For Gemini
-    gemini_api_key_file: "~/.gemini-api-key"
-    # gemini_api_key: ""  # Not recommended - use file or env var
-
-    # Optional: Custom Gemini API base URL (for proxies)
-    # Leave empty to use default
-    # (https://generativelanguage.googleapis.com)
-    # gemini_base_url: "https://your-proxy.example.com"
-
-    # For Ollama
-    ollama_url: "http://localhost:11434"
-
-    # LLM generation settings
-    max_tokens: 4096
-
-# ============================================================================
-# KNOWLEDGEBASE CONFIGURATION
-# ============================================================================
-# Enable semantic search over pre-built documentation databases
-# Provides the search_knowledgebase tool for querying PostgreSQL and pgEdge
-# documentation
-knowledgebase:
-    # Enable knowledgebase search
-    # Default: false
-    enabled: true
-
-    # Path to knowledgebase SQLite database
-    # Default: ""
-    database_path: "./kb.db"
-
-    # Embedding provider for knowledgebase similarity search
-    # IMPORTANT: This is INDEPENDENT from the embedding.provider setting above.
-    # You can use different providers for semantic search vs. generate_embeddings tool.
-    # Must match the provider used to build the knowledgebase
-    # Options: "voyage", "openai", "gemini", or "ollama"
-    # Default: ollama
-    embedding_provider: "voyage"
-
-    # Embedding model (provider-specific)
-    # Must match the model used to build the knowledgebase
-    # Default: nomic-embed-text (ollama), text-embedding-3-small (openai),
-    #          voyage-3 (voyage), gemini-embedding-001 (gemini)
-    embedding_model: "voyage-3"
-
-    # API Key Configuration (INDEPENDENT from embedding and LLM sections)
-    # Priority: Environment variables > API key files > Direct config values
-    #
-    # Environment variables:
-    #   - PGEDGE_KB_VOYAGE_API_KEY or VOYAGE_API_KEY
-    #   - PGEDGE_KB_OPENAI_API_KEY or OPENAI_API_KEY
-    #   - PGEDGE_KB_GEMINI_API_KEY or GEMINI_API_KEY
-    #   - PGEDGE_KB_OLLAMA_URL
-
-    # Option 1: API key files (RECOMMENDED)
-    embedding_voyage_api_key_file: "~/.voyage-api-key"  # For Voyage AI
-    # embedding_openai_api_key_file: "~/.openai-api-key"  # For OpenAI
-    # embedding_gemini_api_key_file: "~/.gemini-api-key"  # For Gemini
-
-    # Option 2: Direct API keys (NOT RECOMMENDED)
-    # embedding_voyage_api_key: ""  # Leave empty - use env var or file instead
-    # embedding_openai_api_key: ""  # Leave empty - use env var or file instead
-    # embedding_gemini_api_key: ""  # Leave empty - use env var or file instead
-
-    # Optional: Custom base URLs for API proxies
-    # embedding_voyage_base_url: "https://your-proxy.example.com/v1/embeddings"
-    # embedding_openai_base_url: "https://your-proxy.example.com/v1"
-    # embedding_gemini_base_url: "https://your-proxy.example.com"
-
-    # For Ollama (local)
-    embedding_ollama_url: "http://localhost:11434"
-
-# ============================================================================
-# BUILT-IN FEATURES CONFIGURATION
-# ============================================================================
-# Enable or disable built-in tools, resources, and prompts.
-# All features are enabled by default. Set to false to disable.
-# Disabled features are not advertised to the LLM and cannot be used.
-# Note: read_resource tool is always enabled (required for resource listing)
-# Note: These settings are only configurable via config file, not environment
-#       variables.
-builtins:
-    # -------------------------
-    # Tools
-    # -------------------------
-    tools:
-        # Execute SQL queries against the database
-        # Default: true
-        query_database: true
-
-        # Get detailed schema information (tables, columns, constraints)
-        # Default: true
-        get_schema_info: true
-
-        # Vector similarity search using pgvector
-        # Default: true
-        similarity_search: true
-
-        # Execute EXPLAIN ANALYZE on queries
-        # Default: true
-        execute_explain: true
-
-        # Generate text embeddings (requires embedding.enabled: true)
-        # Default: true
-        generate_embedding: true
-
-        # Search the documentation knowledgebase (requires knowledgebase.enabled: true)
-        # Default: true
-        search_knowledgebase: true
-
-        # Count rows in database tables
-        # Default: true
-        count_rows: true
-
-        # Allow LLM to list and switch database connections
-        # Default: false (disabled for security)
-        # When enabled, provides list_database_connections and
-        # select_database_connection tools
-        # Use allow_llm_switching on individual databases to exclude them
-        llm_connection_selection: false
-
-    # -------------------------
-    # Resources
-    # -------------------------
-    resources:
-        # pg://system_info - PostgreSQL version and system information
-        # Default: true
-        system_info: true
-
-    # -------------------------
-    # Prompts
-    # -------------------------
-    prompts:
-        # explore-database - Systematic database exploration workflow
-        # Default: true
-        explore_database: true
-
-        # setup-semantic-search - Guided semantic search setup
-        # Default: true
-        setup_semantic_search: true
-
-        # diagnose-query-issue - Query troubleshooting workflow
-        # Default: true
-        diagnose_query_issue: true
-
-        # design-schema - Schema design guidance
-        # Default: true
-        design_schema: true
-
-# ============================================================================
 # CUSTOM DEFINITIONS
 # ============================================================================
 # Path to custom prompts and resources definition file
@@ -575,10 +385,6 @@ custom_definitions_path: ""
 #      - PGEDGE_VOYAGE_API_KEY or VOYAGE_API_KEY
 #      - PGEDGE_GEMINI_API_KEY or GEMINI_API_KEY
 #      - PGEDGE_OLLAMA_URL
-#    LLM proxy (web client):
-#      - PGEDGE_ANTHROPIC_API_KEY or ANTHROPIC_API_KEY
-#      - PGEDGE_OPENAI_API_KEY or OPENAI_API_KEY
-#      - PGEDGE_GEMINI_API_KEY or GEMINI_API_KEY
 #    Knowledgebase search (INDEPENDENT):
 #      - PGEDGE_KB_VOYAGE_API_KEY or VOYAGE_API_KEY
 #      - PGEDGE_KB_OPENAI_API_KEY or OPENAI_API_KEY
@@ -601,11 +407,6 @@ custom_definitions_path: ""
 # for enterprise deployments with security/compliance requirements.
 #
 # Environment variables:
-#   LLM providers:
-#     - PGEDGE_ANTHROPIC_BASE_URL (default: https://api.anthropic.com)
-#     - PGEDGE_OPENAI_BASE_URL (default: https://api.openai.com)
-#     - PGEDGE_GEMINI_BASE_URL
-#       (default: https://generativelanguage.googleapis.com)
 #   Embedding providers:
 #     - PGEDGE_VOYAGE_BASE_URL (default: https://api.voyageai.com/v1/embeddings)
 #     - PGEDGE_OPENAI_EMBEDDING_BASE_URL (default: https://api.openai.com/v1)

@@ -92,15 +92,12 @@ func TestLogWhenDisabled(t *testing.T) {
 	LogResourceResult("session-1", "tok", "req1", "resource://test", nil, nil, 50*time.Millisecond)
 	LogPromptCall("session-1", "tok", "req1", "prompt-name", map[string]string{})
 	LogPromptResult("session-1", "tok", "req1", "prompt-name", nil, nil, 75*time.Millisecond)
-	LogDatabaseSwitch("session-1", "tok", "req1", "newdb", map[string]interface{}{})
 	LogConfigReload("session-1", map[string]interface{}{})
 	LogHTTPRequest("session-1", "tok", "req1", "GET", "/api/test", nil)
 	LogHTTPResponse("session-1", "tok", "req1", "GET", "/api/test", 200, nil, 10*time.Millisecond)
 	LogSessionStart("session-1", "tok", map[string]interface{}{})
 	LogSessionEnd("session-1", "tok", map[string]interface{}{})
 	LogError("session-1", "tok", "req1", "test-context", fmt.Errorf("test error"))
-	LogUserPrompt("session-1", "tok", "req1", "hello")
-	LogLLMResponse("session-1", "tok", "req1", "world", 200*time.Millisecond)
 }
 
 func TestLogToolCall(t *testing.T) {
@@ -254,37 +251,6 @@ func TestLogPromptCallResult(t *testing.T) {
 	}
 	if entries[1]["type"] != "prompt_result" {
 		t.Errorf("second entry type = %v, want \"prompt_result\"", entries[1]["type"])
-	}
-}
-
-func TestLogDatabaseSwitch(t *testing.T) {
-	ResetForTesting()
-
-	tracePath := filepath.Join(t.TempDir(), "trace.jsonl")
-	Initialize(tracePath, false)
-
-	metadata := map[string]interface{}{
-		"previous": "db1",
-		"reason":   "user request",
-	}
-	LogDatabaseSwitch("sess-db", "tok", "req1", "db2", metadata)
-
-	Close()
-
-	entries := parseJSONLFile(t, tracePath)
-	if len(entries) != 1 {
-		t.Fatalf("expected 1 entry, got %d", len(entries))
-	}
-
-	entry := entries[0]
-	if entry["type"] != "database_switch" {
-		t.Errorf("type = %v, want \"database_switch\"", entry["type"])
-	}
-	if entry["name"] != "db2" {
-		t.Errorf("name = %v, want \"db2\"", entry["name"])
-	}
-	if _, ok := entry["metadata"]; !ok {
-		t.Error("expected \"metadata\" field to be present")
 	}
 }
 
@@ -446,40 +412,6 @@ func TestLogError(t *testing.T) {
 	}
 	if errField != "relation \"foo\" does not exist" {
 		t.Errorf("error = %q, want %q", errField, "relation \"foo\" does not exist")
-	}
-}
-
-func TestLogUserPromptAndLLMResponse(t *testing.T) {
-	ResetForTesting()
-
-	tracePath := filepath.Join(t.TempDir(), "trace.jsonl")
-	Initialize(tracePath, false)
-
-	LogUserPrompt("sess-llm", "tok", "req1", "What tables exist in the database?")
-	LogLLMResponse("sess-llm", "tok", "req1", "The database contains the following tables...", 1500*time.Millisecond)
-
-	Close()
-
-	entries := parseJSONLFile(t, tracePath)
-	if len(entries) != 2 {
-		t.Fatalf("expected 2 entries, got %d", len(entries))
-	}
-
-	if entries[0]["type"] != "user_prompt" {
-		t.Errorf("first entry type = %v, want \"user_prompt\"", entries[0]["type"])
-	}
-
-	if entries[1]["type"] != "llm_response" {
-		t.Errorf("second entry type = %v, want \"llm_response\"", entries[1]["type"])
-	}
-
-	// Verify duration is present in the LLM response entry.
-	durationMs, ok := entries[1]["duration_ms"].(float64)
-	if !ok {
-		t.Fatalf("duration_ms is not a number in llm_response: %T", entries[1]["duration_ms"])
-	}
-	if int(durationMs) != 1500 {
-		t.Errorf("duration_ms = %v, want 1500", durationMs)
 	}
 }
 
@@ -836,7 +768,7 @@ func TestSanitizationInLogToolCall(t *testing.T) {
 	Initialize(tracePath, false)
 	defer Close()
 
-	LogToolCall("sess1", "hash1", "req1", "authenticate_user", map[string]interface{}{
+	LogToolCall("sess1", "hash1", "req1", "example_tool", map[string]interface{}{
 		"username": "admin",
 		"password": "supersecret",
 	})
@@ -863,9 +795,9 @@ func TestSanitizationInLogToolCall(t *testing.T) {
 // assertNoParametersOrResult fails the test if any entry carries a
 // "parameters", "result", or "metadata" field, as metadata-only mode
 // requires. Metadata is included alongside Parameters/Result because
-// it's just as caller-controlled as they are (LogDatabaseSwitch,
-// LogSessionStart/End, and LogConfigReload all accept an arbitrary
-// map), so it needs the same blanket omission to keep the guarantee.
+// it's just as caller-controlled as they are (LogSessionStart/End and
+// LogConfigReload accept an arbitrary map), so it needs the same blanket
+// omission to keep the guarantee.
 func assertNoParametersOrResult(t *testing.T, entries []map[string]interface{}) {
 	t.Helper()
 	for _, entry := range entries {
@@ -896,9 +828,6 @@ func TestMetadataOnlyOmitsParametersAndResult(t *testing.T) {
 	}, nil, 42*time.Millisecond)
 	LogResourceResult("sess-meta", "tok-hash", "req-meta", "resource://pg/tables", "sensitive rows", nil, 10*time.Millisecond)
 	LogPromptResult("sess-meta", "tok-hash", "req-meta", "explain_query", "sensitive explanation", nil, 5*time.Millisecond)
-	LogDatabaseSwitch("sess-meta", "tok-hash", "req-meta", "customers_db", map[string]interface{}{
-		"previous_query": "SELECT * FROM customers WHERE ssn = '123-45-6789'",
-	})
 	LogConfigReload("sess-meta", map[string]interface{}{
 		"leaked": "this metadata map is caller-supplied, just like Parameters and Result",
 	})
@@ -906,8 +835,8 @@ func TestMetadataOnlyOmitsParametersAndResult(t *testing.T) {
 	Close()
 
 	entries := parseJSONLFile(t, tracePath)
-	if len(entries) != 6 {
-		t.Fatalf("expected 6 entries, got %d", len(entries))
+	if len(entries) != 5 {
+		t.Fatalf("expected 5 entries, got %d", len(entries))
 	}
 
 	assertNoParametersOrResult(t, entries)

@@ -6,14 +6,12 @@ installed and configured correctly:
 - PostgreSQL is running on the system.
 - You can connect to the Postgres server with psql using the expected
   connection string.
-- The `ANTHROPIC_API_KEY` is set in the MCP server configuration file.
 - The database connection is configured at server startup using
   environment variables, a config file, or command-line flags.
 - The path to the binary is absolute and not relative.
 - Claude Desktop has been restarted after any configuration changes.
 - You have checked the Claude Desktop logs for errors.
 - The server logs show the `Starting stdio server loop...` message.
-- The `ANTHROPIC_API_KEY` is set for natural language queries.
 - The database has at least one user table.
 - Your user has permissions to read the `pg_catalog` schema.
 
@@ -247,19 +245,22 @@ netstat -an | grep 5432
 ### Verify the Existence of Required Environment Variables
 
 If environment variables are missing, the server may fail to start or
-lack LLM functionality. The following environment variables are required
-depending on your configuration:
+lack some functionality. The following environment variables are
+required depending on your configuration:
 
-- The `ANTHROPIC_API_KEY` variable is required if you are using
-  Anthropic for Claude API access.
-- An Ollama configuration is required if you are using Ollama instead
-  of Anthropic.
+- The database connection variables, such as `PGEDGE_DB_HOST` and
+  `PGEDGE_DB_USER`, are required unless a configuration file supplies
+  the connection.
+- An embedding provider key, such as `PGEDGE_OPENAI_API_KEY`, or an
+  Ollama URL in `PGEDGE_OLLAMA_URL`, is required only when embedding
+  generation is enabled.
 
 You should check your MCP configuration file to ensure the environment
 variables are set correctly. On macOS, the configuration file is located
 at `~/Library/Application Support/Claude/claude_desktop_config.json`. In
-the following example, the JSON configuration shows how to set the API
-key and specify the server command using an absolute path.
+the following example, the JSON configuration shows how to set the
+database connection and specify the server command using an absolute
+path.
 
 ```json
 {
@@ -267,7 +268,8 @@ key and specify the server command using an absolute path.
     "pgedge": {
       "command": "/absolute/path/to/bin/pgedge-postgres-mcp",
       "env": {
-        "ANTHROPIC_API_KEY": "sk-ant-your-key-here"
+        "PGEDGE_DB_HOST": "localhost",
+        "PGEDGE_DB_USER": "postgres"
       }
     }
   }
@@ -327,31 +329,16 @@ WHERE schemaname NOT IN ('pg_catalog', 'information_schema');
 This section describes common authentication error responses and their
 solutions.
 
-### authentication failed: invalid username or password
+### OAuth Sign-in Fails with Invalid Username or Password
 
-If you provide incorrect credentials, the server returns an
-authentication failed error. In the following example, the JSON-RPC
-response shows a tool execution error with a message indicating invalid
-username or password.
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "error": {
-    "code": -32603,
-    "message": "Tool execution error",
-    "data": "authentication failed: invalid username or password"
-  }
-}
-```
-
-The server returns the same error for an unknown username and for a
-disabled account. A disabled account includes one locked after too many
-failed login attempts; the response does not reveal which case applies.
-If the credentials are correct, ask an administrator to check whether
-the account is disabled. An administrator can re-enable the account
-with the `-enable-user` command.
+If the server's sign-in page reports "Invalid username or password",
+the credentials do not match an enabled user. The page shows the same
+message for an unknown username and for a disabled account. A disabled
+account includes one locked after too many failed sign-in attempts; the
+page does not reveal which case applies. If the credentials are
+correct, ask an administrator to check whether the account is disabled.
+An administrator can re-enable the account with the `-enable-user`
+command.
 
 ### Server Won't Start with Authentication Enabled
 
@@ -429,17 +416,20 @@ You can create a new token file with the following command:
 ./bin/pgedge-postgres-mcp -add-token
 ```
 
-### Expired Session Token
+### Expired Token
 
-If your session token has expired, the server returns an unauthorized
-error with HTTP status 401. In the following example, the JSON response
-shows an "Unauthorized" error message.
+If an API token or an OAuth access token has expired, the server
+returns HTTP status 401. In the following example, the JSON response
+shows the error message.
 
 ```json
 {
-  "error": "Unauthorized"
+  "error": "Invalid or unknown token"
 }
 ```
+
+Create a new API token with the `-add-token` command; an MCP client
+that uses OAuth obtains a new access token by signing in again.
 
 ### Cannot Remove Token
 
@@ -454,176 +444,6 @@ token using at least 8 characters from the hash.
 ./bin/pgedge-postgres-mcp -list-tokens  # Get the hash
 ./bin/pgedge-postgres-mcp -remove-token b3f805a4  # Use 8+ chars
 ```
-
-
-## Troubleshooting Web Client Issues
-
-This section addresses common issues you might encounter when using the
-web client interface.
-
-**Web Client Connection Issues**
-
-If you see a red connection indicator in the web client, you should
-check the following items:
-
-- The MCP server is running.
-- The database credentials in the server configuration are correct.
-- The network connectivity to the database host is working
-  properly.
-
-**Improving Slow Response Times**
-
-If the web client experiences slow response times, you can try the
-following solutions:
-
-- You can try a faster model such as `claude-sonnet` instead of
-  `claude-opus`.
-- You can enable response streaming in the server configuration.
-- You should check your LLM provider's rate limits to ensure you are
-  not being throttled.
-
-**Resolving Authentication Errors**
-
-If you encounter authentication errors in the web client, you should
-verify the following:
-
-- Your username and password are correct.
-- The user exists; you can use the `-list-users` flag on the server to
-  verify.
-- Authentication is enabled in the server configuration.
-
-
-## Troubleshooting CLI Client Issues
-
-This section provides solutions for common issues encountered when using
-the CLI client.
-
-### Failed to connect to MCP server
-
-If you see the error "Failed to connect to MCP server", you should
-verify the following items:
-
-- In `stdio` mode, the server path is correct; use `-mcp-server-path
-  ./bin/pgedge-postgres-mcp`.
-- In `HTTP` mode, the URL is correct; use `-mcp-url
-  http://localhost:8080`.
-- The MCP server is running when using HTTP mode.
-- The authentication token is set when using HTTP mode with
-  authentication enabled.
-
-### LLM error: authentication failed
-
-If you see the error "LLM error: authentication failed", you should
-check the following items:
-
-- For Anthropic, you should verify that the `ANTHROPIC_API_KEY`
-  environment variable is set correctly.
-- For Ollama, you should verify that Ollama is running using `ollama
-  serve` and that the model is pulled using `ollama pull llama3`.
-- The model name is correct in your configuration.
-
-If you see the error "Ollama: model not found", you need to pull the
-required model. In the following example, the `ollama list` command
-displays available models, and the `ollama pull` command downloads the
-model you want to use.
-
-```bash
-# List available models
-ollama list
-
-# Pull the model you want to use
-ollama pull llama3
-```
-
-### Configuration error: invalid mode
-
-If you see the error "Configuration error: invalid mode", you should
-verify the following:
-
-- The valid modes are `stdio` or `http`.
-- Your configuration file or command-line flags are correct.
-- The mode must be specified if you are not using the default mode.
-
-If you see the error "Missing API key for Anthropic", you have several
-options to resolve the issue:
-
-- You can set the `PGEDGE_ANTHROPIC_API_KEY` environment variable.
-- You can add the `anthropic_api_key` to your configuration file under
-  the `llm:` section.
-- You can use the `-anthropic-api-key` command-line flag when starting
-  the client.
-
-### Terminal and Display Issues
-
-If colors look wrong or garbled in the terminal, you can disable color
-output using one of the following methods:
-
-- You can disable colors with the `NO_COLOR=1` environment variable.
-- You can use the `-no-color` command-line flag.
-- You can add `no_color: true` to your configuration file under the
-  `ui:` section.
-
-The command history file is created automatically on first use. If
-command history is not working properly, you should check the following
-items:
-
-- The `~/.pgedge-nla-cli-history` file exists and is writable.
-- On some terminals, the readline features may be limited.
-
-
-## Troubleshooting Natural Language Query Issues
-
-This section addresses issues that impair natural language query
-functionality. The following symptoms indicate a problem with natural
-language queries:
-
-- The `query_database` tool exists but returns errors when called.
-- You see an error message stating `ANTHROPIC_API_KEY not set`.
-
-### ANTHROPIC_API_KEY not set
-
-You should try the following solutions to resolve natural language
-query issues:
-
-**Obtain an API Key from Anthropic**
-
-If you do not have an API key, you can create one by visiting the
-Anthropic console. You should visit https://console.anthropic.com/ and
-create an account or sign in. You can then go to the API Keys section
-and create a new key.
-
-**Verify that the API Key Works**
-
-You can test the API key to ensure that the API key is valid and that
-your account has access. In the following example, the `curl` command
-sends a test request to the Anthropic API to verify the key.
-
-```bash
-curl https://api.anthropic.com/v1/messages \
-    -H "x-api-key: $PGEDGE_ANTHROPIC_API_KEY" \
-    -H "anthropic-version: 2023-06-01" \
-    -H "content-type: application/json" \
-    -d '{
-    "model": "claude-sonnet-5-5",
-    "max_tokens": 1024,
-    "messages": [{"role": "user", "content": "Hello"}]
-    }'
-```
-
-**Set the API Key in your Configuration** You need to add the API key
-to the environment section of your MCP configuration. In the following
-example, the JSON snippet shows how to set the `ANTHROPIC_API_KEY`
-environment variable.
-
-```json
-"env": {
-  "ANTHROPIC_API_KEY": "sk-ant-your-actual-key-here"
-}
-```
-
-**Check your API Credits** You should ensure that your Anthropic account
-has available credits. You can check your usage and credit balance at
-https://console.anthropic.com/.
 
 
 ## Troubleshooting SQL Generation Issues
@@ -795,12 +615,12 @@ format with the server command and environment variables.
 ```json
 {
     "mcpServers": {
-    "pgedge": {
-        "command": "/full/path/to/bin/pgedge-postgres-mcp",
-        "env": {
-        "ANTHROPIC_API_KEY": "..."
+        "pgedge": {
+            "command": "/full/path/to/bin/pgedge-postgres-mcp",
+            "env": {
+                "PGEDGE_DB_HOST": "localhost"
+            }
         }
-    }
     }
 }
 ```
@@ -814,12 +634,10 @@ You should verify the following items in your configuration:
 **Test the Server Manually**
 
 You can test the server manually to verify that the tools are available.
-In the following example, the commands set the API key, configure the
-database connection, and send a JSON-RPC request to list available
-tools.
+In the following example, the commands configure the database
+connection and send a JSON-RPC request to list available tools.
 
 ```bash
-export ANTHROPIC_API_KEY="..."
 # Configure database connection via environment variables or config file
 # before running
 echo '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | \
@@ -835,48 +653,8 @@ The following symptoms indicate issues with embedding generation:
 
 - The `generate_embedding` tool is not available.
 - Embedding generation returns errors when called.
-- You receive rate limit errors from the Anthropic API.
+- You receive rate limit errors from the embedding provider.
 - You are experiencing high embedding API costs.
-
-### Enable Embedding Logging
-
-To understand embedding API usage and debug rate limits, you can enable
-structured logging. In the following example, the commands set different
-log levels and run the server with logging enabled.
-
-```bash
-# Set log level
-export PGEDGE_LLM_LOG_LEVEL="info"    # Basic info: API calls, errors
-export PGEDGE_LLM_LOG_LEVEL="debug"   # Detailed: text length,
-                                       # dimensions, timing
-export PGEDGE_LLM_LOG_LEVEL="trace"   # Very detailed: full
-                                       # request/response
-
-# Run the server
-./bin/pgedge-postgres-mcp
-```
-
-The log output will show detailed information about embedding operations.
-In the following example, the log messages show provider initialization,
-successful API calls, and rate limit errors.
-
-```
-[LLM] [INFO] Provider initialized: provider=ollama,
-    model=nomic-embed-text, base_url=http://localhost:11434
-[LLM] [INFO] API call succeeded: provider=ollama,
-    model=nomic-embed-text, text_length=245, dimensions=768,
-    duration=156ms
-[LLM] [INFO] RATE LIMIT ERROR: provider=anthropic,
-    model=voyage-3-lite, status_code=429,
-    response={"error":"rate_limit_error"...}
-```
-
-The logging helps you identify the following information:
-
-- The number of embedding API calls being made.
-- The text length being embedded, which affects the cost.
-- The API response times for performance monitoring.
-- The rate limit errors with full details for debugging.
 
 ### Embedding Generation Not Enabled
 
@@ -888,7 +666,7 @@ provider and model.
 ```yaml
 embedding:
   enabled: true
-  provider: "ollama"  # or "anthropic"
+  provider: "ollama"  # or "voyage", "openai", or "gemini"
   model: "nomic-embed-text"
 ```
 
@@ -910,15 +688,14 @@ ollama serve
 ollama pull nomic-embed-text
 ```
 
-### Anthropic Rate Limit Errors
+### Embedding Provider Rate Limit Errors
 
 If you see the error "API error 429: rate_limit_error", you are
 exceeding the API rate limits. You can resolve this issue in several
 ways:
 
-**Check your API usage.** You should visit
-https://console.anthropic.com/settings/usage to review your rate limits
-and current usage levels.
+**Check your API usage.** You should review your rate limits and
+current usage levels in your embedding provider's console.
 
 **Switch to Ollama for development.** Ollama provides free local
 embeddings with no rate limits. In the following example, the YAML
@@ -932,22 +709,6 @@ embedding:
   ollama_url: "http://localhost:11434"
 ```
 
-**Use embedding logging to identify high usage.** You can enable logging
-to understand which operations are generating embeddings. In the
-following example, the commands enable info-level logging and run the
-server.
-
-```bash
-export PGEDGE_LLM_LOG_LEVEL="info"
-./bin/pgedge-postgres-mcp
-```
-
-You should review the logs to see the following information:
-
-- The operations that are generating embeddings.
-- The amount of text being embedded.
-- The frequency of embedding generation requests.
-
 ### Invalid API Key
 
 If you see the error "API request failed with status 401", the API key
@@ -958,7 +719,7 @@ You can set the API key using an environment variable as shown in the
 following example:
 
 ```bash
-export PGEDGE_ANTHROPIC_API_KEY="sk-ant-your-key-here"
+export PGEDGE_OPENAI_API_KEY="your-openai-api-key-here"
 ```
 
 You can also set the API key in the configuration file as shown in the
@@ -966,7 +727,7 @@ following example:
 
 ```yaml
 embedding:
-  anthropic_api_key: "sk-ant-your-key-here"
+  openai_api_key: "your-openai-api-key-here"
 ```
 
 ### Model Not Found
@@ -983,7 +744,7 @@ ollama list
 ollama pull nomic-embed-text
 ```
 
-If you see the Anthropic error "Unknown model", you should check the
+If you see the Voyage AI error "Unknown model", you should check the
 model name in your configuration. The following models are supported:
 
 - The `voyage-3-lite` model provides 512 dimensions.
@@ -1007,35 +768,17 @@ embedding:
 
 ## Troubleshooting Prompt Issues
 
-### Prompt 'prompt-name' not found
+### Prompt not found
 
-**Error**: "Prompt 'prompt-name' not found"
+**Error**: `prompt "prompt-name" not found. Available prompts: [...]`
 
 **Solutions**:
 
-* Verify the prompt name using `/prompts` (CLI) or the prompt dropdown (Web UI).
+* Check the prompt name against the list in the error message, or send
+  a `prompts/list` request.
 * Check for typos in the prompt name.
-* Ensure the server is running the latest version.
-
-### Missing required argument
-
-**Error**: "Missing required argument: argument_name"
-
-**Solutions**:
-
-* Check the prompt's required arguments using `/prompts`.
-* Provide all required arguments in the command.
-* Use quotes around values with spaces.
-
-### Invalid argument format
-
-**Error**: "Invalid argument format: ... (expected key=value)"
-
-**Solutions**:
-
-* Use `key=value` format for all arguments.
-* Quote values containing spaces: `key="value with spaces"`.
-* Don't use spaces around the `=` sign.
+* Check whether the prompt is disabled in the `builtins.prompts`
+  configuration.
 
 ### Rate limit reached for
 
@@ -1047,4 +790,3 @@ embedding:
 * Use more targeted queries with WHERE clauses.
 * Reduce `max_output_tokens` in similarity_search.
 * Use `limit` parameter in queries.
-* Conversation history is automatically compacted to help prevent this.

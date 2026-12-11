@@ -22,9 +22,7 @@ structure:
 
 ```
 cmd/
-├── pgedge-pg-mcp-svr/   # MCP server executable
-├── pgedge-pg-mcp-cli/   # CLI client for natural language queries
-└── test-config/         # Configuration testing utility
+└── pgedge-pg-mcp-svr/   # MCP server executable (the only command)
 ```
 
 ### Internal Packages (`/internal`)
@@ -33,29 +31,29 @@ All core Go packages are organized under `/internal/`:
 
 ```
 internal/
-├── api/            # Database API operations
-├── auth/           # Authentication and authorization
-├── chat/           # CLI chat client functionality
-├── compactor/      # Conversation compaction/summarization
+├── auth/           # API tokens, users, middleware, rate limiting
+├── authdb/         # SQLite store (auth.db) for OAuth state
 ├── config/         # Configuration management
-├── conversations/  # Conversation storage and retrieval
-├── crypto/         # Encryption utilities
 ├── database/       # Database connection management
 ├── definitions/    # Tool and resource definitions
-├── embedding/      # Embedding providers (Ollama, OpenAI, Voyage)
-├── llmproxy/       # LLM proxy for web clients
+├── httperror/      # JSON error responses
 ├── logging/        # Logging infrastructure
 ├── mcp/            # MCP protocol implementation
+├── oauth/          # OAuth 2.0 authorisation server
 ├── prompts/        # Prompt templates
 ├── resources/      # MCP resource handlers
 ├── search/         # Knowledge base search
+├── sqltext/        # SQL text helpers
 ├── tools/          # MCP tool implementations
+├── tracing/        # Request tracing
 └── tsv/            # TSV file handling
 ```
 
-### Web Client (`/web`)
+Embeddings come from the external `pgedge-go-llm-lib` module (Voyage,
+OpenAI, Gemini, Ollama); there is no `internal/embedding` package.
 
-The React/MUI web client is located in `/web/`.
+The project ships no client: the CLI, web client and LLM proxy were removed
+in 2.0 (see `docs/guide/upgrading-2.0.md`).
 
 ## Key Responsibilities
 
@@ -66,14 +64,7 @@ The React/MUI web client is located in `/web/`.
 - Execute SQL queries and return results
 - Provide MCP tools for database operations
 - Serve knowledge base resources
-- Proxy LLM requests for web clients
-
-### CLI Client (`pgedge-pg-mcp-cli`)
-
-- Interactive natural language interface
-- Direct communication with LLM providers (Anthropic, OpenAI, Ollama)
-- Conversation management and history
-- Local or remote MCP server connection
+- Act as an OAuth 2.0 authorisation server when OAuth is active
 
 ### Knowledgebase
 

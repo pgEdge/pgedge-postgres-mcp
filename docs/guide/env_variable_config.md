@@ -78,14 +78,18 @@ For more information on multiple database configuration, see
 ### LLM Database Switching
 
 When multiple databases are configured, the following environment variable
-controls whether the LLM can switch between databases:
+controls whether the LLM can switch between databases. The container's
+startup script reads the variable and sets
+`builtins.tools.llm_connection_selection`; the server binary does not
+read the variable, so set that option in the configuration file instead
+when you run the binary directly:
 
 - **`PGEDGE_LLM_DB_SWITCHING`**: Enable LLM database switching tools
   ("true", "1", "yes" to enable; default: disabled)
 
 When enabled, the LLM has access to `list_database_connections` and
-`select_database_connection` tools. When disabled, users can still switch
-databases manually via CLI commands or Web UI.
+`select_database_connection` tools. When disabled, each token uses its
+bound database or the first database it can access.
 
 ## HTTP/HTTPS Server Configuration
 
@@ -93,8 +97,7 @@ The following environment variables specify HTTP/HTTPS Server preferences:
 
 - **`PGEDGE_HTTP_ENABLED`**: Enable HTTP transport mode
   ("true", "1", "yes" to enable). Required for Docker
-  Compose deployments with the web client; omit for
-  stdio mode.
+  Compose deployments; omit for stdio mode.
 - **`PGEDGE_HTTP_ADDRESS`**: HTTP server address (default: ":8080")
 
 The following environment variables specify TLS/HTTPS preferences:
@@ -127,8 +130,6 @@ configuration file settings:
 
 - **`PGEDGE_AUTH_METHOD_API_TOKENS`**: Enable API token
   authentication ("true", "1", "yes"; default: enabled)
-- **`PGEDGE_AUTH_METHOD_PASSWORD_LOGIN`**: Enable
-  username/password authentication (default: enabled)
 - **`PGEDGE_AUTH_METHOD_OAUTH`**: Enable the OAuth
   authentication method (default: enabled)
 
@@ -139,32 +140,6 @@ options, which have no environment variable equivalents:
 
 - **`PGEDGE_AUTH_OAUTH_ISSUER`**: Issuer URL that switches on
   the OAuth authorisation server (unset disables it)
-
-## LLM Proxy Configuration
-
-The following environment variables specify LLM provider
-configuration for the web client chat proxy:
-
-- **`PGEDGE_LLM_ENABLED`**: Enable LLM proxy for web clients
-  ("true", "1", "yes" to enable)
-- **`PGEDGE_LLM_PROVIDER`**: LLM provider ("anthropic", "openai",
-  "gemini", or "ollama")
-- **`PGEDGE_LLM_MODEL`**: Default model to use
-- **`PGEDGE_LLM_MAX_TOKENS`**: Maximum tokens for LLM response
-  (default: 4096)
-- **`PGEDGE_ANTHROPIC_API_KEY`**: Anthropic API key (or
-  `ANTHROPIC_API_KEY`)
-- **`PGEDGE_ANTHROPIC_BASE_URL`**: Custom Anthropic API base URL
-  (for proxies)
-- **`PGEDGE_OPENAI_API_KEY`**: OpenAI API key (or
-  `OPENAI_API_KEY`)
-- **`PGEDGE_OPENAI_BASE_URL`**: Custom OpenAI API base URL
-  (for proxies)
-- **`PGEDGE_GEMINI_API_KEY`**: Google Gemini API key (or
-  `GEMINI_API_KEY`)
-- **`PGEDGE_GEMINI_BASE_URL`**: Custom Gemini API base URL
-  (for proxies)
-- **`PGEDGE_OLLAMA_URL`**: Ollama server URL
 
 ## Embedding Provider Configuration
 
@@ -180,12 +155,15 @@ configuration for the `generate_embedding` tool:
   `VOYAGE_API_KEY`)
 - **`PGEDGE_VOYAGE_BASE_URL`**: Custom Voyage API base URL
   (for proxies)
+- **`PGEDGE_OPENAI_API_KEY`**: OpenAI API key (or
+  `OPENAI_API_KEY`)
 - **`PGEDGE_OPENAI_EMBEDDING_BASE_URL`**: Custom OpenAI embeddings
   base URL (for proxies)
 - **`PGEDGE_GEMINI_API_KEY`**: Google Gemini API key (or
-  `GEMINI_API_KEY`); the LLM proxy reads the same variables
+  `GEMINI_API_KEY`)
 - **`PGEDGE_GEMINI_EMBEDDING_BASE_URL`**: Custom Gemini embeddings
   base URL (for proxies)
+- **`PGEDGE_OLLAMA_URL`**: Ollama server URL
 
 ## Knowledgebase Configuration
 
@@ -227,9 +205,8 @@ preferences:
 - **`PGEDGE_SECRET_FILE`**: Path to encryption secret file
 - **`PGEDGE_CUSTOM_DEFINITIONS_PATH`**: Path to custom prompts and
   resources definition file
-- **`PGEDGE_DATA_DIR`**: Data directory for conversation history and
-  `auth.db`, which stores sessions and OAuth state; it must be writable
-  when HTTP authentication is enabled
+- **`PGEDGE_DATA_DIR`**: Data directory for `auth.db`, which stores
+  OAuth state; it must be writable when OAuth is active
 
 If you run into issues with your environment variable settings, check:
 

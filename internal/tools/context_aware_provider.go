@@ -28,24 +28,17 @@ import (
 // ContextAwareProvider wraps a tool registry and provides per-token database clients
 // This ensures connection isolation in HTTP/HTTPS mode with authentication
 type ContextAwareProvider struct {
-	baseRegistry      *Registry // Registry for tool definitions (List operation)
-	clientManager     *database.ClientManager
-	resourceReg       *resources.ContextAwareRegistry
-	authEnabled       bool
-	fallbackClient    *database.Client            // Used when auth is disabled
-	cfg               *config.Config              // Server configuration (for embedding settings)
-	userStore         *auth.UserStore             // User store for authentication
-	userFilePath      string                      // Path to user file for persisting updates
-	rateLimiter       *auth.RateLimiter           // Rate limiter for authentication attempts
-	maxFailedAttempts int                         // Maximum failed attempts before account lockout
-	accessChecker     *auth.DatabaseAccessChecker // Database access control checker
+	baseRegistry   *Registry // Registry for tool definitions (List operation)
+	clientManager  *database.ClientManager
+	resourceReg    *resources.ContextAwareRegistry
+	authEnabled    bool
+	fallbackClient *database.Client            // Used when auth is disabled
+	cfg            *config.Config              // Server configuration (for embedding settings)
+	accessChecker  *auth.DatabaseAccessChecker // Database access control checker
 
 	// Cache of registries per client to avoid re-creating tools on every Execute()
 	mu               sync.RWMutex
 	clientRegistries map[*database.Client]*Registry
-
-	// Hidden tools registry (not advertised to LLM but available for execution)
-	hiddenRegistry *Registry
 
 	// Custom tool definitions loaded from YAML
 	customToolDefs []definitions.ToolDefinition
@@ -195,21 +188,16 @@ func (p *ContextAwareProvider) RegisterCustomTool(def definitions.ToolDefinition
 }
 
 // NewContextAwareProvider creates a new context-aware tool provider
-func NewContextAwareProvider(clientManager *database.ClientManager, resourceReg *resources.ContextAwareRegistry, authEnabled bool, fallbackClient *database.Client, cfg *config.Config, userStore *auth.UserStore, userFilePath string, rateLimiter *auth.RateLimiter, maxFailedAttempts int, accessChecker *auth.DatabaseAccessChecker) *ContextAwareProvider {
+func NewContextAwareProvider(clientManager *database.ClientManager, resourceReg *resources.ContextAwareRegistry, authEnabled bool, fallbackClient *database.Client, cfg *config.Config, accessChecker *auth.DatabaseAccessChecker) *ContextAwareProvider {
 	provider := &ContextAwareProvider{
-		baseRegistry:      NewRegistry(),
-		clientManager:     clientManager,
-		resourceReg:       resourceReg,
-		authEnabled:       authEnabled,
-		fallbackClient:    fallbackClient,
-		cfg:               cfg,
-		userStore:         userStore,
-		userFilePath:      userFilePath,
-		rateLimiter:       rateLimiter,
-		maxFailedAttempts: maxFailedAttempts,
-		accessChecker:     accessChecker,
-		clientRegistries:  make(map[*database.Client]*Registry),
-		hiddenRegistry:    NewRegistry(),
+		baseRegistry:     NewRegistry(),
+		clientManager:    clientManager,
+		resourceReg:      resourceReg,
+		authEnabled:      authEnabled,
+		fallbackClient:   fallbackClient,
+		cfg:              cfg,
+		accessChecker:    accessChecker,
+		clientRegistries: make(map[*database.Client]*Registry),
 	}
 
 	// Register ALL tools in base registry so they're always visible in tools/list
@@ -217,13 +205,6 @@ func NewContextAwareProvider(clientManager *database.ClientManager, resourceReg 
 	// This provides better UX - users can discover all tools even before connecting
 	provider.registerStatelessTools(provider.baseRegistry)
 	provider.registerDatabaseTools(provider.baseRegistry, nil) // nil client for base registry
-
-	// Register hidden tools (not advertised to LLM but available for execution).
-	// authenticate_user is only useful, and only registered, when username/
-	// password login is an active authentication method.
-	if userStore != nil && cfg.HTTP.Auth.Methods.PasswordLoginEnabled() {
-		provider.hiddenRegistry.Register("authenticate_user", AuthenticateUserTool(userStore, rateLimiter, maxFailedAttempts))
-	}
 
 	return provider
 }
@@ -268,7 +249,6 @@ func (p *ContextAwareProvider) RegisterTools(ctx context.Context) error {
 }
 
 // List returns all registered tool definitions
-// Hidden tools (like authenticate_user) are not included as they're in a separate registry
 // Note: This returns the base registry tools (with no database client context)
 // Use ListContext for context-aware tool descriptions
 func (p *ContextAwareProvider) List() []mcp.Tool {
@@ -336,23 +316,6 @@ func (p *ContextAwareProvider) getOrCreateRegistryForClient(client *database.Cli
 // Execute runs a tool by name with the given arguments and context
 // Uses cached per-client registries to avoid re-creating tools on every request
 func (p *ContextAwareProvider) Execute(ctx context.Context, name string, args map[string]interface{}) (mcp.ToolResponse, error) {
-	// Check if this is a hidden tool (like authenticate_user)
-	// Hidden tools don't require authentication and are not advertised to LLM
-	if p.hiddenRegistry != nil {
-		if _, exists := p.hiddenRegistry.Get(name); exists {
-			// Tool found in hidden registry - execute it without auth validation
-			response, err := p.hiddenRegistry.Execute(ctx, name, args)
-			// After authentication, save the updated user store to persist last login time
-			if name == "authenticate_user" && err == nil && p.userStore != nil && p.userFilePath != "" {
-				if saveErr := auth.SaveUserStore(p.userFilePath, p.userStore); saveErr != nil {
-					// Log error but don't fail the authentication
-					fmt.Fprintf(os.Stderr, "Warning: failed to save user store: %v\n", saveErr)
-				}
-			}
-			return response, err
-		}
-	}
-
 	// Check if this tool is enabled in the builtins configuration
 	// read_resource is always enabled as it's used to list resources
 	if name != "read_resource" && !p.cfg.Builtins.Tools.IsToolEnabled(name) {
@@ -367,7 +330,7 @@ func (p *ContextAwareProvider) Execute(ctx context.Context, name string, args ma
 		}, nil
 	}
 
-	// If authentication is enabled, validate token for ALL non-hidden tools
+	// If authentication is enabled, validate token for ALL tools
 	if p.authEnabled {
 		tokenHash := auth.GetTokenHashFromContext(ctx)
 		if tokenHash == "" {

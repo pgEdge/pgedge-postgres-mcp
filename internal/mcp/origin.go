@@ -41,12 +41,11 @@ import (
 // anything, since an attacker who can set arbitrary headers is not
 // working through a browser and is not subject to this control.
 
-// defaultAllowedOrigins matches an origin served from the loopback
-// interface on any port, under either scheme. This is the out-of-the-box
-// policy: the bundled web client, and an MCP client with a browser-based
-// UI, are reached over localhost during ordinary local use, whereas a
-// deployment published under a real hostname is expected to name that
-// hostname in configuration.
+// defaultLoopbackHosts names the hosts that match an origin served from the
+// loopback interface on any port, under either scheme. This is the
+// out-of-the-box policy: an MCP client with a browser-based UI is reached
+// over localhost during ordinary local use, whereas a deployment published
+// under a real hostname is expected to name that hostname in configuration.
 var defaultLoopbackHosts = map[string]bool{
 	"localhost": true,
 	"127.0.0.1": true,
@@ -255,7 +254,7 @@ func (p *OriginPolicy) Describe() string {
 // present and not permitted by the policy. It sits ahead of
 // authentication so a hostile page is turned away before any credential
 // handling, and it wraps the whole mux rather than the MCP handler alone
-// so that the health endpoint and the LLM proxy routes are covered too.
+// so that the health endpoint and every other route are covered too.
 func originValidationMiddleware(policy *OriginPolicy) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

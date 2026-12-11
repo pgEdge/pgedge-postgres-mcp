@@ -41,27 +41,22 @@ Always provide enough context that the main agent can navigate directly to the r
 The pgEdge Postgres MCP Server follows Go standard layout:
 
 ### /cmd (Go entry points)
-- `/cmd/pgedge-pg-mcp-svr/` - MCP server entry point
-- `/cmd/pgedge-pg-mcp-cli/` - CLI client entry point
+- `/cmd/pgedge-pg-mcp-svr/` - MCP server entry point (the only command;
+  the CLI and web clients were removed in 2.0)
 
 ### /internal (Go packages)
 - Core implementation packages (private)
 - `/internal/mcp/` - MCP protocol implementation
 - `/internal/auth/` - Authentication and authorization
+- `/internal/oauth/` - OAuth 2.0 authorisation server
 - `/internal/database/` - Database operations
 - `/internal/tools/` - MCP tool implementations
 - `/internal/resources/` - MCP resource implementations
 - `/internal/config/` - Configuration loading
 
-### /web (React/TypeScript) - Planned
-- Web-based user interface
-- Material-UI components
-- Source code in `/web/src/`
-- Tests in `/web/tests/` or co-located with components
-
 ### Supporting Directories
 - `/docs/` - Project documentation
-- `/tests/` - Integration tests
+- `/test/` - Integration tests
 - `/.claude/` - Claude Code agent definitions and knowledge bases
 
 ## Your Responsibilities

@@ -45,7 +45,6 @@ jobs:
 
                   # Service ports
                   MCP_SERVER_PORT=8080
-                  WEB_CLIENT_PORT=8081
 
                   # Database connection
                   PGEDGE_DB_HOST=host.docker.internal
@@ -56,25 +55,17 @@ jobs:
                   PGEDGE_DB_SSLMODE=disable
 
                   # Embedding configuration (dummy for testing)
-                  PGEDGE_EMBEDDING_PROVIDER=anthropic
-                  PGEDGE_EMBEDDING_MODEL=voyage-3
-                  PGEDGE_ANTHROPIC_API_KEY=dummy-key-for-testing
+                  PGEDGE_EMBEDDING_PROVIDER=openai
+                  PGEDGE_EMBEDDING_MODEL=text-embedding-3-small
+                  PGEDGE_OPENAI_API_KEY=dummy-key-for-testing
 
                   # Authentication - both tokens and users
                   INIT_TOKENS=test-token-1,test-token-2
                   INIT_USERS=testuser:testpass123,admin:adminpass456
 
-                  # LLM proxy configuration
-                  PGEDGE_LLM_ENABLED=true
-                  PGEDGE_LLM_PROVIDER=anthropic
-                  PGEDGE_LLM_MODEL=claude-sonnet-5-5
-                  PGEDGE_LLM_MAX_TOKENS=4096
-                  PGEDGE_LLM_TEMPERATURE=0.7
-
                   # Debugging
                   PGEDGE_DEBUG=false
                   PGEDGE_DB_LOG_LEVEL=none
-                  PGEDGE_LLM_LOG_LEVEL=none
                   EOF
 
             - name: Build Docker images
@@ -112,26 +103,6 @@ jobs:
                   echo "ERROR: MCP server failed to become healthy"
                   docker compose ps
                   docker compose logs postgres-mcp
-                  exit 1
-              timeout-minutes: 2
-
-            - name: Wait for Web client health check
-              run: |
-                  echo "Waiting for Web client to be healthy..."
-                  timeout=60
-                  elapsed=0
-                  while [ $elapsed -lt $timeout ]; do
-                    if docker compose ps | grep web-client | grep -q "healthy"; then
-                      echo "Web client is healthy"
-                      exit 0
-                    fi
-                    echo "Waiting for Web client... ($elapsed/$timeout seconds)"
-                    sleep 2
-                    elapsed=$((elapsed + 2))
-                  done
-                  echo "ERROR: Web client failed to become healthy"
-                  docker compose ps
-                  docker compose logs web-client
                   exit 1
               timeout-minutes: 2
 
@@ -182,59 +153,18 @@ jobs:
                     exit 1
                   fi
 
-            - name: Test MCP server user authentication
+            - name: Test MCP server rejects unauthenticated requests
               run: |
-                  echo "Testing user authentication..."
-                  response=$(curl -s -X POST http://localhost:8080/mcp/v1 \
+                  echo "Testing that tools/list without a token is rejected..."
+                  status=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:8080/mcp/v1 \
                     -H "Content-Type: application/json" \
-                    -d '{
-                      "jsonrpc":"2.0",
-                      "id":1,
-                      "method":"tools/call",
-                      "params":{
-                        "name":"authenticate_user",
-                        "arguments":{
-                          "username":"testuser",
-                          "password":"testpass123"
-                        }
-                      }
-                    }')
+                    -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}')
+                  echo "HTTP status code: $status"
 
-                  echo "Response: $response"
-
-                  # Check if authentication succeeded
-                  if echo "$response" | grep -q 'session_token'; then
-                    echo "✓ User authentication successful"
+                  if [ "$status" = "401" ]; then
+                    echo "✓ Unauthenticated request was rejected"
                   else
-                    echo "✗ User authentication failed"
-                    echo "Full response: $response"
-                    exit 1
-                  fi
-
-            - name: Test Web UI is accessible
-              run: |
-                  echo "Testing Web UI accessibility..."
-                  response=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8081/)
-                  echo "HTTP status code: $response"
-
-                  if [ "$response" = "200" ]; then
-                    echo "✓ Web UI is accessible"
-                  else
-                    echo "✗ Web UI returned status code: $response"
-                    docker compose logs web-client
-                    exit 1
-                  fi
-
-            - name: Test Web UI health endpoint
-              run: |
-                  echo "Testing Web UI health endpoint..."
-                  response=$(curl -s http://localhost:8081/health)
-                  echo "Response: $response"
-
-                  if echo "$response" | grep -q '"status"'; then
-                    echo "✓ Web UI health endpoint responded correctly"
-                  else
-                    echo "✗ Web UI health endpoint response invalid"
+                    echo "✗ Expected 401, got $status"
                     exit 1
                   fi
 
@@ -290,9 +220,6 @@ jobs:
                   echo "=== MCP Server Logs ==="
                   docker compose logs postgres-mcp
                   echo ""
-                  echo "=== Web Client Logs ==="
-                  docker compose logs web-client
-                  echo ""
                   echo "=== Container Status ==="
                   docker compose ps
 
@@ -336,16 +263,15 @@ jobs:
                   cat > .env << 'EOF'
                   PGEDGE_HTTP_ENABLED=true
                   MCP_SERVER_PORT=8080
-                  WEB_CLIENT_PORT=8081
                   PGEDGE_DB_HOST=host.docker.internal
                   PGEDGE_DB_PORT=5432
                   PGEDGE_DB_NAME=test_db
                   PGEDGE_DB_USER=test_user
                   PGEDGE_DB_PASSWORD=test_password
                   PGEDGE_DB_SSLMODE=disable
-                  PGEDGE_EMBEDDING_PROVIDER=anthropic
-                  PGEDGE_EMBEDDING_MODEL=voyage-3
-                  PGEDGE_ANTHROPIC_API_KEY=dummy-key
+                  PGEDGE_EMBEDDING_PROVIDER=openai
+                  PGEDGE_EMBEDDING_MODEL=text-embedding-3-small
+                  PGEDGE_OPENAI_API_KEY=dummy-key
                   # No INIT_TOKENS or INIT_USERS - should work with empty auth
                   EOF
 

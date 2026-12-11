@@ -1,245 +1,98 @@
 # Data Flow
 
-This document describes how data moves through the pgEdge Postgres MCP Server
-system.
+This document describes how data moves through the pgEdge Postgres MCP
+Server. Since 2.0 the only callers are external MCP clients (Claude Code,
+Claude Desktop, Cursor and others); there is no bundled client, no REST
+`/api`, and no password-login session.
 
 ## System Overview
 
 ```
 ┌─────────────┐     ┌─────────────┐     ┌─────────────┐
-│   Client    │────▶│   Server    │────▶│  Database   │
-│   (React)   │◀────│   (MCP)     │◀────│ (PostgreSQL)│
+│ MCP client  │────▶│   Server    │────▶│  Database   │
+│ (external)  │◀────│   (MCP)     │◀────│ (PostgreSQL)│
 └─────────────┘     └─────────────┘     └─────────────┘
 ```
 
-## Client to Server Communication
+The server speaks MCP over `stdio` (no authentication) or over HTTP at
+`/mcp/v1`.
 
-### MCP Protocol Flow
+## HTTP Request Processing
 
-1. **Client initiates connection**
+```
+HTTP request
+     │
+     ▼
+Client IP middleware        internal/auth/client_ip.go
+     │
+     ▼
+Security headers            internal/mcp/http_server.go
+     │
+     ▼
+Origin check                internal/mcp/origin.go
+     │
+     ▼
+Auth middleware             internal/auth/middleware.go
+     │  public: /health, the two /.well-known OAuth documents,
+     │          and /oauth/* when OAuth is active
+     │  otherwise: Authorization: Bearer <token>
+     ▼
+Validator                   internal/auth/validator.go
+     │  1. API token: SHA-256 hash looked up in the token store
+     │  2. OAuth access token: hash looked up in internal/oauth
+     │  no match → 401 (WWW-Authenticate when OAuth is on)
+     ▼
+MCP handler                 internal/mcp/server.go
+     │
+     ▼
+Tool / resource / prompt    internal/tools, resources, prompts
+     │  database access checked by internal/auth/access.go
+     ▼
+Per-token database client   internal/database/client_manager.go
+```
 
-   - Client: `POST /mcp` with JSON-RPC request
-   - Server: Validates authentication token
-   - Server: Routes to appropriate handler
-
-2. **Tool execution**
-
-   ```
-   Client                    Server                    Database
-     │                         │                          │
-     │── tools/call ──────────▶│                          │
-     │   {tool: "query_execute"│                          │
-     │    params: {sql: "..."}}│                          │
-     │                         │── Execute query ────────▶│
-     │                         │◀── Results ──────────────│
-     │◀── Result ─────────────│                          │
-   ```
-
-3. **Resource access**
-
-   ```
-   Client                    Server                    Database
-     │                         │                          │
-     │── resources/read ──────▶│                          │
-     │   {uri: "pg://conn/1"}  │                          │
-     │                         │── Fetch metadata ───────▶│
-     │                         │◀── Connection info ──────│
-     │◀── Resource content ───│                          │
-   ```
-
-### Authentication Flow
+## Tool Execution
 
 ```
 Client                    Server                    Database
   │                         │                          │
-  │── Initialize ──────────▶│                          │
-  │   (with auth token)     │                          │
-  │                         │── Validate token ───────▶│
-  │                         │◀── User info ────────────│
-  │                         │── Check privileges ─────▶│
-  │                         │◀── Permissions ──────────│
-  │◀── Session info ───────│                          │
+  │── tools/call ──────────▶│                          │
+  │   {name: "query_database",                         │
+  │    arguments: {query: "..."}}                      │
+  │                         │── Read-only guard        │
+  │                         │── Execute query ────────▶│
+  │                         │◀── Rows ─────────────────│
+  │◀── Result (TSV) ───────│                          │
 ```
 
-## Server Internal Data Flow
-
-### Request Processing
+## OAuth Sign-in (Authorisation Code with PKCE)
 
 ```
-HTTP Request
-     │
-     ▼
-┌─────────────┐
-│ HTTP Server │
-└──────┬──────┘
-       │
-       ▼
-┌─────────────┐     ┌─────────────┐
-│    Auth     │────▶│   Session   │
-│  Middleware │     │   Store     │
-└──────┬──────┘     └─────────────┘
-       │
-       ▼
-┌─────────────┐
-│ MCP Handler │
-└──────┬──────┘
-       │
-       ▼
-┌─────────────┐     ┌─────────────┐
-│Tool/Resource│────▶│  Database   │
-│   Handler   │◀────│    Pool     │
-└─────────────┘     └─────────────┘
-```
-
-### Authorization Check Flow
-
-```
-Request arrives
-      │
-      ▼
-┌──────────────────┐
-│ Extract token    │
-│ from header      │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│ Validate token   │
-│ (hash lookup)    │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│ Get user groups  │
-│ (recursive)      │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│ Check privilege  │
-│ for operation    │
-└────────┬─────────┘
-         │
-         ▼
-    Authorized?
-    /        \
-   Yes        No
-    │          │
-    ▼          ▼
- Execute    Error
-```
-
-## Database Schema Relationships
-
-### Core Tables Flow
-
-```
-user_accounts
-      │
-      ├──▶ user_tokens
-      │
-      ├──▶ user_sessions
-      │
-      └──▶ group_memberships ──▶ user_groups
-                                      │
-                                      ├──▶ group_mcp_privileges
-                                      │
-                                      └──▶ group_connection_privileges
-                                                     │
-                                                     ▼
-                                               connections
-```
-
-## Client State Flow (Planned)
-
-### React Component Hierarchy
-
-```
-App
- │
- ├── AuthProvider (context)
- │       │
- │       └── User state, tokens
- │
- ├── ConnectionProvider (context)
- │       │
- │       └── Active connections, selection
- │
- └── Pages
-         │
-         ├── Dashboard
-         │       └── Fetches: metrics, status
-         │
-         ├── Connections
-         │       └── Fetches: connection list, CRUD
-         │
-         └── Query
-                 └── Fetches: query execution, results
-```
-
-### API Call Pattern
-
-```typescript
-// Typical data flow in React component
-Component
-    │
-    ├── useEffect (mount)
-    │       │
-    │       └── Call API service
-    │               │
-    │               └── Fetch from server
-    │                       │
-    │                       └── Update state
-    │
-    └── Render with state
+MCP client              Browser               Server (internal/oauth)
+   │                       │                          │
+   │── GET /.well-known/oauth-authorization-server ──▶│
+   │── POST /oauth/register (redirect_uris) ─────────▶│ checked against
+   │◀── client_id ───────────────────────────────────│ allowed_redirect_uris
+   │── open /oauth/authorize ─▶│                      │
+   │                       │── GET login page ───────▶│ client + redirect URI
+   │                       │── POST credentials ─────▶│ checked again; user
+   │                       │◀── 302 redirect?code= ──│ store (bcrypt)
+   │◀── code ─────────────│                          │
+   │── POST /oauth/token (code, verifier) ───────────▶│
+   │◀── access + refresh tokens ─────────────────────│ hashes in auth.db
 ```
 
 ## Error Flow
-
-### Server Error Handling
 
 ```
 Error occurs
       │
       ▼
-┌──────────────────┐
-│ Wrap with context│
-│ (fmt.Errorf)     │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│ Log with details │
-│ (internal)       │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│ Return generic   │
-│ error to client  │
-└──────────────────┘
-```
-
-### Client Error Handling
-
-```
-API error received
-        │
-        ▼
-┌──────────────────┐
-│ Parse error      │
-│ response         │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│ Display user-    │
-│ friendly message │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│ Log details      │
-│ (if debug mode)  │
-└──────────────────┘
+Wrap with context (fmt.Errorf)
+      │
+      ▼
+Log details internally (never credentials)
+      │
+      ▼
+Return a generic error to the client
 ```

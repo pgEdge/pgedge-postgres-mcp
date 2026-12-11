@@ -117,52 +117,6 @@ func TestWithServices(t *testing.T) {
 - stdout/stderr redirection to logs
 - Startup delay to ensure readiness
 
-### CLI Execution
-
-**File**: `/tests/testutil/cli.go`
-
-**Purpose**: Execute CLI commands and MCP tools
-
-```go
-// Create CLI client
-func NewCLIClient(serverURL string) (*CLIClient, error)
-
-// Execute MCP tool
-func (c *CLIClient) RunTool(toolName string, args map[string]interface{}) (interface{}, error)
-
-// Authenticate user
-func (c *CLIClient) Authenticate(username, password string) (string, error)
-
-// Set authentication token
-func (c *CLIClient) SetToken(token string)
-
-// Ping server
-func (c *CLIClient) Ping() error
-```
-
-**Usage**:
-```go
-func TestCLICommands(t *testing.T) {
-    // Create CLI client
-    cli, err := testutil.NewCLIClient("http://localhost:18080")
-    require.NoError(t, err)
-
-    // Authenticate
-    token, err := cli.Authenticate("admin", "password")
-    require.NoError(t, err)
-    cli.SetToken(token)
-
-    // Run MCP tool
-    result, err := cli.RunTool("create_user", map[string]interface{}{
-        "username": "testuser",
-        "email":    "test@example.com",
-    })
-    require.NoError(t, err)
-
-    // Verify result...
-}
-```
-
 ### Configuration Management
 
 **File**: `/tests/testutil/config.go`
@@ -241,10 +195,7 @@ func SetupTestEnvironment(t *testing.T) *TestEnvironment {
     server, err := testutil.StartMCPServer(configPath, testServerPort)
     require.NoError(t, err, "Failed to start MCP server")
 
-    // Create CLI client
-    cli, err := testutil.NewCLIClient(testServerURL)
-    require.NoError(t, err, "Failed to create CLI client")
-    cli.SetToken(adminToken)
+    // Send MCP requests over HTTP; see test/http_integration_test.go
 
     // Wait for services to be ready
     time.Sleep(3 * time.Second)

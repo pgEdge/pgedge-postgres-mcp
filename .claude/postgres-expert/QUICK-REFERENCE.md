@@ -30,7 +30,6 @@ ORDER BY version DESC;
 | user_accounts | User authentication | id, username, email, is_superuser |
 | service_tokens | Service authentication | id, name, token_hash, is_superuser |
 | user_tokens | Personal access tokens | id, user_id, token_hash, expires_at |
-| user_sessions | Session management | session_token, username, expires_at |
 | connections | Database connections | id, owner_username/owner_token, is_monitored |
 | probe_configs | Monitoring configuration | id, connection_id, name, is_enabled |
 | user_groups | RBAC groups | id, name, description |
@@ -51,12 +50,6 @@ SELECT user_id, expires_at
 FROM user_tokens
 WHERE token_hash = 'hash_value'
   AND expires_at > NOW();
-
--- List active sessions
-SELECT username, created_at, expires_at, last_used_at
-FROM user_sessions
-WHERE expires_at > NOW()
-ORDER BY last_used_at DESC;
 ```
 
 ### Connections

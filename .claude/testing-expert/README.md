@@ -2,6 +2,12 @@
 
 This directory contains comprehensive documentation about testing infrastructure, patterns, and best practices for the pgEdge Postgres MCP Server project.
 
+> Note: the CLI and web clients were removed in 2.0, and the project
+> ships no client. Integration tests live in `/test` and drive the server
+> directly (see `test/integration_test.go` and
+> `test/http_integration_test.go`); older references in this knowledge base
+> to a `/tests/testutil` package describe code that no longer exists.
+
 ## Purpose
 
 This knowledge base provides:
@@ -31,7 +37,6 @@ This knowledge base provides:
 - Unit test principles
 - File organization
 - GoLang test patterns
-- React test patterns (planned)
 - Mock strategies
 - Testing private functions
 - Performance testing (benchmarks)
@@ -77,7 +82,7 @@ This knowledge base provides:
 ### [Coverage and Quality](coverage-and-quality.md)
 **Code coverage and quality checks**
 
-- Coverage measurement (GoLang and React)
+- Coverage measurement (GoLang)
 - Running coverage reports
 - Viewing coverage (terminal and HTML)
 - Coverage goals by component
@@ -143,7 +148,6 @@ export SKIP_INTEGRATION_TESTS=1
 **Unit Tests**:
 
 - GoLang: Co-located with source (`*_test.go`)
-- React: `/web/tests/unit/` or co-located
 
 **Integration Tests**:
 
@@ -201,13 +205,6 @@ export SKIP_INTEGRATION_TESTS=1
 - **Database**: `pgx/v5` with connection pooling
 - **Coverage**: `go test -cover` and `go tool cover`
 - **Linting**: `golangci-lint`
-
-### React (Planned)
-- **Testing Framework**: Jest
-- **Component Testing**: React Testing Library
-- **Mocking**: MSW (Mock Service Worker) for APIs
-- **Coverage**: Jest coverage
-- **Linting**: ESLint
 
 ## CI/CD
 

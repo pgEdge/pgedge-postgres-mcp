@@ -23,7 +23,7 @@ High-risk code locations requiring careful review:
 - Input validation points
 - Database query construction
 - Credential handling
-- Session management
+- OAuth flows
 
 ### [credential-handling.md](credential-handling.md)
 
@@ -64,10 +64,10 @@ Security review checklist for common scenarios:
 
 ### Security Patterns in Use
 
-- Password hashing: bcrypt or SHA256 (see credential-handling.md)
+- Password hashing: bcrypt; API and OAuth tokens stored as SHA-256 hashes
 - Token generation: crypto/rand for randomness
 - SQL: Parameterized queries only (pgx)
-- Session isolation: Per-user connection scoping
+- Connection isolation: Per-token database connections
 
 ### Common Vulnerability Classes
 
@@ -75,7 +75,7 @@ Security review checklist for common scenarios:
 2. **Authentication Bypass** - Token validation
 3. **Authorization Bypass** - Privilege checking
 4. **Credential Exposure** - Logging, error messages
-5. **Session Hijacking** - Token management
+5. **Token Theft or Replay** - OAuth codes, refresh tokens, redirect URIs
 
 ## Document Updates
 

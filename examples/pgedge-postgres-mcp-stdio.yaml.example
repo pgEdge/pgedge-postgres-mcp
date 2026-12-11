@@ -1,13 +1,13 @@
 # pgEdge PostgreSQL MCP Server Configuration - Stdio Mode
 #
-# This configuration runs the MCP server in stdio mode for Claude Desktop
-# or CLI client integration.
+# This configuration runs the MCP server in stdio mode, for MCP clients
+# such as Claude Desktop that launch the server as a subprocess.
 # Copy this file to bin/pgedge-postgres-mcp-stdio.yaml and edit as needed.
 #
 # Usage:
 #   cp examples/pgedge-postgres-mcp-stdio.yaml.example bin/pgedge-postgres-mcp-stdio.yaml
 #   # Edit bin/pgedge-postgres-mcp-stdio.yaml with your settings
-#   ./start_cli_stdio.sh
+#   ./bin/pgedge-postgres-mcp -config bin/pgedge-postgres-mcp-stdio.yaml
 
 # Database connection configuration
 # Multiple databases can be configured; each must have a unique name.
@@ -107,10 +107,6 @@ embedding:
     # Ollama:
     #   - nomic-embed-text: 768 dimensions
     #   - mxbai-embed-large: 1024 dimensions
-
-# LLM configuration (not used in stdio mode - CLI handles LLM directly)
-llm:
-    enabled: false
 
 # Knowledgebase configuration (optional)
 # Enable to allow searching pre-built documentation databases

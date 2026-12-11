@@ -18,34 +18,29 @@ using Docker containers and Kubernetes (Helm).
 
 ## Docker Images
 
-The pgEdge Natural Language Agent provides pre-built Dockerfiles for all
-components.
+The pgEdge Natural Language Agent provides a Dockerfile for the MCP server.
+As of 2.0.0, the project no longer builds the `nla-cli` and `nla-web`
+images; see [Upgrading to 2.0.0](docs/guide/upgrading-2.0.md).
 
 ### Available Dockerfiles
 
-The following Dockerfiles are available in the repository root:
+The following Dockerfile is available in the repository root:
 
 - **[Dockerfile.server](Dockerfile.server)** - MCP server with PostgreSQL
   tools
-- **[Dockerfile.cli](Dockerfile.cli)** - Command-line chat client
-- **[Dockerfile.web](Dockerfile.web)** - React-based web UI with Nginx
 
-All images use multi-stage builds for minimal size and run as non-root users
-for security.
+The image uses a multi-stage build for minimal size and runs the server as
+a non-root user for security.
 
 ### Building Container Images
 
 ```bash
-# Build all images
+# Build the image
 docker build -f Dockerfile.server -t ghcr.io/pgedge/mcp-server:latest .
-docker build -f Dockerfile.cli -t ghcr.io/pgedge/nla-cli:latest .
-docker build -f Dockerfile.web -t ghcr.io/pgedge/nla-web:latest .
 
 # Tag for versioning
 VERSION=$(git describe --tags --always)
 docker tag ghcr.io/pgedge/mcp-server:latest ghcr.io/pgedge/mcp-server:${VERSION}
-docker tag ghcr.io/pgedge/nla-cli:latest ghcr.io/pgedge/nla-cli:${VERSION}
-docker tag ghcr.io/pgedge/nla-web:latest ghcr.io/pgedge/nla-web:${VERSION}
 
 # Build with BuildKit for better performance
 DOCKER_BUILDKIT=1 docker build -f Dockerfile.server -t ghcr.io/pgedge/mcp-server:latest .
@@ -154,9 +149,9 @@ The MCP server stores persistent data in a configurable directory, controlled by
 the `PGEDGE_DATA_DIR` environment variable. This directory contains:
 
 - **`tokens.json`** - API authentication tokens
-- **`users.json`** - User credentials (username/password auth)
-- **`conversations.db`** - SQLite database for conversation history
-- **User preferences** - Per-user settings and configurations
+- **`users.json`** - User accounts for OAuth sign-in
+- **`auth.db`** - SQLite database for OAuth clients, grants, and tokens,
+  created only when OAuth is active
 
 ### Docker Compose Configuration
 
@@ -279,7 +274,6 @@ options. At minimum, you need:
   administers the database
 - `APP_DB_PASSWORD` - Password for the read-only `app` role that the MCP
   Server connects as
-- `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` - LLM provider API key
 
 **Upgrading an Existing Deployment:**
 
@@ -345,7 +339,7 @@ server service from earlier versions of this example, which was named
 ## Kubernetes Deployment (Helm Chart)
 
 A complete Helm chart is available at
-[examples/helm/pgedge-nla/](examples/helm/pgedge-nla/).
+[examples/helm/pgedge-postgres-mcp/](examples/helm/pgedge-postgres-mcp/).
 
 ### Chart Features
 
@@ -359,34 +353,33 @@ A complete Helm chart is available at
 
 ```bash
 # Install from local chart
-helm install pgedge-nla examples/helm/pgedge-nla \
+helm install pgedge-postgres-mcp examples/helm/pgedge-postgres-mcp \
   --namespace pgedge \
   --create-namespace \
-  --set secrets.postgresPassword="your-secure-password" \
-  --set secrets.anthropicApiKey="your-api-key"
+  --set secrets.postgresPassword="your-secure-password"
 
 # Install with production values
-helm install pgedge-nla examples/helm/pgedge-nla \
+helm install pgedge-postgres-mcp examples/helm/pgedge-postgres-mcp \
   --namespace pgedge \
   --create-namespace \
-  -f examples/helm/pgedge-nla/values-production.yaml
+  -f examples/helm/pgedge-postgres-mcp/values-production.yaml
 
 # Upgrade
-helm upgrade pgedge-nla examples/helm/pgedge-nla \
+helm upgrade pgedge-postgres-mcp examples/helm/pgedge-postgres-mcp \
   --namespace pgedge \
   -f values.yaml
 
 # Uninstall
-helm uninstall pgedge-nla --namespace pgedge
+helm uninstall pgedge-postgres-mcp --namespace pgedge
 ```
 
 ### Configuration
 
 The chart includes two values files:
 
-- **[values.yaml](examples/helm/pgedge-nla/values.yaml)** - Default
+- **[values.yaml](examples/helm/pgedge-postgres-mcp/values.yaml)** - Default
   configuration for development/testing
-- **[values-production.yaml](examples/helm/pgedge-nla/values-production.yaml)**
+- **[values-production.yaml](examples/helm/pgedge-postgres-mcp/values-production.yaml)**
   - Production-ready configuration with:
   - Higher replica counts
   - Resource limits and autoscaling
@@ -406,27 +399,28 @@ server:
     enabled: false # Set to true for HPA
   knowledgebase:
     enabled: true # Enable similarity search
-    existingPvc: pgedge-nla-kb # PVC with knowledgebase
+    existingPvc: pgedge-postgres-mcp-kb # PVC with knowledgebase
   persistence:
     enabled: true # Enable persistent data directory
     size: 1Gi
-    # Data stored: tokens.json, users.json, conversations.db
+    # Data stored: tokens.json, users.json, auth.db
 
 ingress:
   enabled: true
   className: nginx
   hosts:
-    - host: nla.example.com
+    - host: mcp.example.com
   tls:
-    - secretName: pgedge-nla-tls
+    - secretName: pgedge-postgres-mcp-tls
       hosts:
-        - nla.example.com
+        - mcp.example.com
 ```
 
 ### Data Persistence in Kubernetes
 
-When running in Kubernetes, the data directory (containing authentication and
-conversation history) should be persisted using a PersistentVolumeClaim:
+When running in Kubernetes, the data directory (containing the
+authentication files and `auth.db`) should be persisted using a
+PersistentVolumeClaim:
 
 ```yaml
 server:
@@ -441,7 +435,7 @@ server:
       value: /var/lib/pgedge/mcp-server
 ```
 
-See the [Helm chart README](examples/helm/pgedge-nla/README.md) for complete
+See the [Helm chart README](examples/helm/pgedge-postgres-mcp/README.md) for complete
 documentation.
 
 ---
@@ -453,10 +447,8 @@ Images are published to GitHub Container Registry (GHCR).
 ### Pulling Images
 
 ```bash
-# Pull latest images
+# Pull the latest image
 docker pull ghcr.io/pgedge/mcp-server:latest
-docker pull ghcr.io/pgedge/nla-web:latest
-docker pull ghcr.io/pgedge/nla-cli:latest
 
 # Pull specific version
 docker pull ghcr.io/pgedge/mcp-server:1.0.0
@@ -526,7 +518,7 @@ jobs:
 
 ### Image Security
 
-- **Run as non-root**: All images run as unprivileged users (UID 1000)
+- **Run as non-root**: The server runs as an unprivileged user (UID 1001)
 - **Read-only root filesystem**: Containers use read-only root filesystems
   where possible
 - **No new privileges**: `allowPrivilegeEscalation: false` in Kubernetes
@@ -562,7 +554,7 @@ docker-compose --env-file .env up -d
 # Use kubectl to create secrets
 kubectl create secret generic pgedge-secrets \
   --from-literal=postgres-password='your-password' \
-  --from-literal=anthropic-api-key='your-key' \
+  --from-literal=openai-api-key='your-key' \
   --namespace pgedge
 
 # Or use external secret managers
@@ -589,9 +581,9 @@ spec:
     - Egress
   ingress:
     - from:
-        - podSelector:
+        - namespaceSelector:
             matchLabels:
-              app.kubernetes.io/component: web
+              kubernetes.io/metadata.name: ingress-nginx
       ports:
         - protocol: TCP
           port: 8080
@@ -629,9 +621,6 @@ docker-compose logs --tail=100 pgedge-postgres-mcp
 ```bash
 # Server logs
 kubectl logs -f deployment/pgedge-postgres-mcp -n pgedge
-
-# Web UI logs
-kubectl logs -f deployment/pgedge-nla-web -n pgedge
 
 # Previous container logs (after crash)
 kubectl logs deployment/pgedge-postgres-mcp -n pgedge --previous
@@ -737,5 +726,5 @@ kubectl top pods -n pgedge
 kubectl describe pod pgedge-postgres-mcp-xxx -n pgedge | grep -A 5 Events
 
 # Increase resources in values.yaml and upgrade
-helm upgrade pgedge-nla examples/helm/pgedge-nla -f values.yaml
+helm upgrade pgedge-postgres-mcp examples/helm/pgedge-postgres-mcp -f values.yaml
 ```

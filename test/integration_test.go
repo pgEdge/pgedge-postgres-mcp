@@ -237,12 +237,10 @@ func ensureServerBinary(t *testing.T) (string, error) {
 }
 
 // buildServerEnv returns the environment for the server process: the test's
-// own environment, the LLM API key, and, if connString parses, the PG*
+// own environment and, if connString parses, the PG*
 // variables the server reads to connect at startup.
-func buildServerEnv(t *testing.T, connString, apiKey string) []string {
-	env := append(os.Environ(),
-		"PGEDGE_ANTHROPIC_API_KEY="+apiKey,
-	)
+func buildServerEnv(t *testing.T, connString string) []string {
+	env := os.Environ()
 	if connString == "" {
 		return env
 	}
@@ -294,7 +292,7 @@ func pgConnEnvVars(config *pgx.ConnConfig) []string {
 // appended to the command line after the default "-http=false", so callers
 // can pass flags such as "-config <path>" to exercise non-default settings
 // (for example, pinning the connection pool size).
-func StartMCPServer(t *testing.T, connString, apiKey string, extraArgs ...string) (*MCPServer, error) {
+func StartMCPServer(t *testing.T, connString string, extraArgs ...string) (*MCPServer, error) {
 	binaryPath, err := ensureServerBinary(t)
 	if err != nil {
 		return nil, err
@@ -303,7 +301,7 @@ func StartMCPServer(t *testing.T, connString, apiKey string, extraArgs ...string
 	// Force stdio mode even if there's a config file with HTTP enabled
 	args := append([]string{"-http=false"}, extraArgs...)
 	cmd := exec.Command(binaryPath, args...)
-	cmd.Env = buildServerEnv(t, connString, apiKey)
+	cmd.Env = buildServerEnv(t, connString)
 
 	return startServerProcess(t, cmd)
 }
@@ -466,14 +464,7 @@ func TestMCPServerIntegration(t *testing.T) {
 		t.Logf("TEST_PGEDGE_POSTGRES_CONNECTION_STRING not set, using default: %s", connString)
 	}
 
-	// API key is optional for some tests
-	apiKey := os.Getenv("TEST_ANTHROPIC_API_KEY")
-	if apiKey == "" {
-		apiKey = "dummy-key-for-testing"
-		t.Log("TEST_ANTHROPIC_API_KEY not set, using dummy key (some tests may be skipped)")
-	}
-
-	server, err := StartMCPServer(t, connString, apiKey)
+	server, err := StartMCPServer(t, connString)
 	if err != nil {
 		t.Fatalf("Failed to start MCP server: %v", err)
 	}
@@ -493,10 +484,6 @@ func TestMCPServerIntegration(t *testing.T) {
 
 	t.Run("CallGetSchemaInfo", func(t *testing.T) {
 		testCallGetSchemaInfo(t, server)
-	})
-
-	t.Run("QueryPostgreSQLVersion", func(t *testing.T) {
-		testQueryPostgreSQLVersion(t, server, apiKey)
 	})
 }
 
@@ -760,336 +747,6 @@ func testCallGetSchemaInfo(t *testing.T, server *MCPServer) {
 	t.Log("CallGetSchemaInfo test passed")
 }
 
-func testQueryPostgreSQLVersion(t *testing.T, server *MCPServer, apiKey string) {
-	// Skip if no real API key is provided
-	if apiKey == "" || apiKey == "dummy-key-for-testing" {
-		t.Skip("Skipping QueryPostgreSQLVersion test - requires TEST_ANTHROPIC_API_KEY environment variable")
-	}
-
-	params := map[string]interface{}{
-		"name": "query_database",
-		"arguments": map[string]interface{}{
-			"query": "What is the PostgreSQL version?",
-		},
-	}
-
-	// Retry a few times in case metadata is still loading
-	var resp *MCPResponse
-	var err error
-	maxRetries := 5
-	for i := 0; i < maxRetries; i++ {
-		resp, err = server.SendRequest("tools/call", params)
-		if err != nil {
-			t.Fatalf("tools/call failed: %v", err)
-		}
-
-		if resp.Error != nil {
-			// Check if it's a temporary error about database not ready
-			if strings.Contains(resp.Error.Message, "initializing") || strings.Contains(resp.Error.Message, "not ready") {
-				if i < maxRetries-1 {
-					t.Logf("Database not ready, retrying in 1 second... (attempt %d/%d)", i+1, maxRetries)
-					time.Sleep(1 * time.Second)
-					continue
-				}
-			}
-			t.Fatalf("tools/call returned error: %s", resp.Error.Message)
-		}
-
-		// Parse the result to check if database is ready
-		var result map[string]interface{}
-		if err := json.Unmarshal(resp.Result, &result); err != nil {
-			t.Fatalf("Failed to parse tools/call result: %v", err)
-		}
-
-		// Check if it's an error about initialization
-		content, ok := result["content"].([]interface{})
-		if ok && len(content) > 0 {
-			contentItem, ok := content[0].(map[string]interface{})
-			if ok {
-				text, textOk := contentItem["text"].(string)
-				if !textOk {
-					continue
-				}
-				if strings.Contains(text, "initializing") || strings.Contains(text, "not ready") {
-					if i < maxRetries-1 {
-						t.Logf("Database not ready, retrying in 1 second... (attempt %d/%d)", i+1, maxRetries)
-						time.Sleep(1 * time.Second)
-						continue
-					}
-				}
-
-				// Check if it's an API key error
-				if strings.Contains(text, "ANTHROPIC_API_KEY") {
-					t.Skip("Skipping test - ANTHROPIC_API_KEY not configured on server")
-				}
-			}
-		}
-
-		// Either success or not a retry-able error
-		break
-	}
-
-	// Verify we have a response
-	var result map[string]interface{}
-	if err := json.Unmarshal(resp.Result, &result); err != nil {
-		t.Fatalf("Failed to parse tools/call result: %v", err)
-	}
-
-	// Verify content
-	content, ok := result["content"].([]interface{})
-	if !ok || len(content) == 0 {
-		t.Fatal("content array not found or empty in result")
-	}
-
-	// Get the first content item
-	contentItem, ok := content[0].(map[string]interface{})
-	if !ok {
-		t.Fatal("Invalid content format")
-	}
-
-	// Verify it's text type
-	if contentType, ok := contentItem["type"].(string); !ok || contentType != "text" {
-		t.Errorf("Expected content type 'text', got '%v'", contentItem["type"])
-	}
-
-	// Get the response text
-	text, ok := contentItem["text"].(string)
-	if !ok || text == "" {
-		t.Error("Content text is empty")
-	}
-
-	t.Logf("Response text: %s", text)
-
-	// Verify the response contains key elements
-	// Should contain "Natural Language Query" or the query text
-	if !strings.Contains(text, "Natural Language Query") && !strings.Contains(text, "PostgreSQL version") {
-		t.Logf("Warning: Response doesn't contain expected query reference: %s", text)
-	}
-
-	// Should contain "Generated SQL" or SQL-like content
-	if !strings.Contains(text, "Generated SQL") && !strings.Contains(text, "SELECT") {
-		t.Error("Response should contain 'Generated SQL' or SQL content")
-	}
-
-	// Should contain "Results" or result data
-	if !strings.Contains(text, "Results") {
-		t.Error("Response should contain 'Results'")
-	}
-
-	// Should contain version information
-	// PostgreSQL version format is typically like "PostgreSQL 14.5" or "14.5" or just version numbers
-	// We'll look for common patterns:
-	// 1. The word "postgresql" or "version"
-	// 2. Version-like patterns: numbers with dots (e.g., "14.5", "15.2", "16.1")
-	// 3. Two or more digits (version numbers are typically multi-digit)
-
-	textLower := strings.ToLower(text)
-
-	// Pattern 1: Contains "postgresql" or "version"
-	hasVersionKeyword := strings.Contains(textLower, "postgresql") ||
-		strings.Contains(textLower, "version")
-
-	// Pattern 2: Contains version-like number pattern (e.g., "14.5", "15.2")
-	// Use a simple check for digits followed by dot followed by digits
-	hasVersionPattern := false
-	for i := 0; i < len(text)-2; i++ {
-		if text[i] >= '0' && text[i] <= '9' {
-			if text[i+1] == '.' {
-				if i+2 < len(text) && text[i+2] >= '0' && text[i+2] <= '9' {
-					hasVersionPattern = true
-					break
-				}
-			}
-		}
-	}
-
-	// Pattern 3: Contains 2+ consecutive digits (version number)
-	hasMultiDigit := false
-	digitCount := 0
-	for _, char := range text {
-		if char >= '0' && char <= '9' {
-			digitCount++
-			if digitCount >= 2 {
-				hasMultiDigit = true
-				break
-			}
-		} else {
-			digitCount = 0
-		}
-	}
-
-	hasVersionInfo := hasVersionKeyword || hasVersionPattern || hasMultiDigit
-
-	if !hasVersionInfo {
-		t.Errorf("Response should contain PostgreSQL version information. Got: %s", text)
-	}
-
-	// Verify it's not an error response
-	isError, ok := result["isError"].(bool)
-	if ok && isError {
-		t.Errorf("Query returned an error response: %s", text)
-	}
-
-	t.Log("QueryPostgreSQLVersion test passed - successfully queried PostgreSQL version using natural language")
-}
-
-// TestReadOnlyProtection tests that generated queries are executed in read-only mode
-func TestReadOnlyProtection(t *testing.T) {
-	connString := os.Getenv("TEST_PGEDGE_POSTGRES_CONNECTION_STRING")
-	if connString == "" {
-		t.Skip("TEST_PGEDGE_POSTGRES_CONNECTION_STRING not set")
-	}
-
-	apiKey := os.Getenv("TEST_ANTHROPIC_API_KEY")
-	if apiKey == "" || apiKey == "dummy-key-for-testing" {
-		t.Skip("Skipping read-only protection test - requires TEST_ANTHROPIC_API_KEY")
-	}
-
-	server, err := StartMCPServer(t, connString, apiKey)
-	if err != nil {
-		t.Fatalf("Failed to start server: %v", err)
-	}
-	defer func() { _ = server.Close() }()
-
-	// First, create a test table directly using SQL (not through the MCP server)
-	// This bypasses the read-only protection
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, connString)
-	if err != nil {
-		t.Fatalf("Failed to connect to database: %v", err)
-	}
-	defer pool.Close()
-
-	// Create a test table
-	_, err = pool.Exec(ctx, `
-		DROP TABLE IF EXISTS read_only_test;
-		CREATE TABLE read_only_test (
-			id SERIAL PRIMARY KEY,
-			test_value TEXT
-		);
-		INSERT INTO read_only_test (test_value) VALUES ('initial value');
-	`)
-	if err != nil {
-		t.Fatalf("Failed to create test table: %v", err)
-	}
-	defer func() { _, _ = pool.Exec(ctx, "DROP TABLE IF EXISTS read_only_test") }()
-
-	// Wait for server to be ready and load metadata
-	time.Sleep(2 * time.Second)
-
-	// Test 1: Verify SELECT queries work (read-only should allow this)
-	t.Run("SELECT query succeeds", func(t *testing.T) {
-		params := map[string]interface{}{
-			"name": "query_database",
-			"arguments": map[string]interface{}{
-				"query": "Show me all values from read_only_test table",
-			},
-		}
-
-		resp, err := server.SendRequest("tools/call", params)
-		if err != nil {
-			t.Fatalf("Failed to send request: %v", err)
-		}
-
-		if resp.Error != nil {
-			t.Errorf("SELECT query should succeed, but got error: %v", resp.Error.Message)
-		}
-
-		// Verify we got results
-		if len(resp.Result) == 0 {
-			t.Fatal("Expected result but got empty")
-		}
-
-		// Unmarshal the Result
-		var result map[string]interface{}
-		if err := json.Unmarshal(resp.Result, &result); err != nil {
-			t.Fatalf("Failed to unmarshal result: %v", err)
-		}
-
-		content, ok := result["content"].([]interface{})
-		if !ok || len(content) == 0 {
-			t.Fatal("Expected content array in result")
-		}
-
-		contentItem, ok := content[0].(map[string]interface{})
-		if !ok {
-			t.Fatal("Expected content item to be a map")
-		}
-
-		text, ok := contentItem["text"].(string)
-		if !ok {
-			t.Fatal("Expected text field in content item")
-		}
-
-		if !strings.Contains(text, "initial value") {
-			t.Errorf("Expected query result to contain 'initial value', got: %s", text)
-		}
-
-		t.Log("✓ SELECT query succeeded as expected")
-	})
-
-	// Test 2: Verify INSERT queries fail due to read-only protection
-	t.Run("INSERT query blocked by read-only", func(t *testing.T) {
-		params := map[string]interface{}{
-			"name": "query_database",
-			"arguments": map[string]interface{}{
-				"query": "Insert a new row with test_value 'attempted insert' into read_only_test table",
-			},
-		}
-
-		resp, err := server.SendRequest("tools/call", params)
-		if err != nil {
-			t.Fatalf("Failed to send request: %v", err)
-		}
-
-		// We expect this to fail - either as an error response or in the result
-		if len(resp.Result) > 0 {
-			var result map[string]interface{}
-			if err := json.Unmarshal(resp.Result, &result); err == nil {
-				content, ok := result["content"].([]interface{})
-				if ok && len(content) > 0 {
-					contentItem, ok := content[0].(map[string]interface{})
-					if ok {
-						text, ok := contentItem["text"].(string)
-						if ok {
-							// Check if the error message indicates read-only protection
-							textLower := strings.ToLower(text)
-							if strings.Contains(textLower, "read-only") ||
-								strings.Contains(textLower, "cannot execute") ||
-								strings.Contains(textLower, "read only") {
-								t.Logf("✓ INSERT query correctly blocked by read-only protection: %s", text)
-								return
-							}
-							t.Errorf("Expected read-only error, but got: %s", text)
-						}
-					}
-				}
-			}
-		}
-
-		if resp.Error == nil {
-			t.Error("Expected INSERT query to fail due to read-only protection, but it succeeded")
-		} else {
-			t.Logf("✓ INSERT query correctly blocked with error: %s", resp.Error.Message)
-		}
-	})
-
-	// Verify that the INSERT did not actually modify the data
-	t.Run("Verify no data modification occurred", func(t *testing.T) {
-		var count int
-		err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM read_only_test").Scan(&count)
-		if err != nil {
-			t.Fatalf("Failed to query table: %v", err)
-		}
-
-		if count != 1 {
-			t.Errorf("Expected exactly 1 row in table, got %d - INSERT may have succeeded", count)
-		} else {
-			t.Log("✓ Table still contains exactly 1 row - no modification occurred")
-		}
-	})
-}
-
 // TestReadOnlyStatementSmuggling verifies that a caller cannot escape
 // read-only mode by appending statements to a query_database request.
 //
@@ -1118,7 +775,7 @@ func TestReadOnlyStatementSmuggling(t *testing.T) {
 	// connection whose session state was tampered with.
 	configPath := writeSingleConnPoolConfig(t)
 
-	server, err := StartMCPServer(t, connString, "dummy-key-for-testing", "-config", configPath)
+	server, err := StartMCPServer(t, connString, "-config", configPath)
 	if err != nil {
 		t.Fatalf("Failed to start server: %v", err)
 	}

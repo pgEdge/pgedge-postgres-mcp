@@ -385,8 +385,8 @@ func hasMultipleStatements(residue string) bool {
 
 // stripSQLNoise scans a statement into the two normalised forms the checks in
 // this package match against. The scanner itself lives in internal/sqltext,
-// which internal/chat also uses so that the write-confirmation prompt reasons
-// about a statement the same way this guard does.
+// so that the scanning can be tested and reasoned about apart from the
+// checks built on it.
 func stripSQLNoise(query string) (residue string, bare string) {
 	return sqltext.Strip(query)
 }

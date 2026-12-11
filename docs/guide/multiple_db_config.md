@@ -122,8 +122,10 @@ are created on demand; no connections are made at startup.
 When a user connects, the system automatically selects a default
 database using this priority:
 
-1. **Saved preference**: If the user previously selected a database
-   and the database is still accessible, that database is used.
+1. **Current selection**: If the token previously selected a database
+   with `select_database_connection` and the database is still
+   accessible, that database is used. The server keeps the selection
+   in memory, so a restart clears it.
 2. **First accessible database**: Otherwise, the first database in
    the configuration list that the user has access to is selected.
 3. **No database**: If no databases are accessible, database
@@ -138,27 +140,6 @@ database using this priority:
 | qa_team | production, staging | production (first) |
 | guest | production | production (only option) |
 | unknown | (none) | Error: no accessible databases |
-
-### Runtime Database Switching
-
-Users can switch between accessible databases at runtime using the client
-interfaces:
-
-**CLI Client:**
-
-```
-/list databases        # Show available databases
-/show database         # Show current database
-/set database staging  # Switch to staging database
-```
-
-**Web UI:**
-
-Click the database icon in the status banner to open the database selector.
-Select a database from the list to switch connections.
-
-**Note:** Database switching is disabled while an LLM query is being
-processed to prevent data consistency issues.
 
 ### LLM Database Switching
 
@@ -200,171 +181,42 @@ When `allow_llm_switching: false` is set:
 
 - The database does not appear in `list_database_connections` results
 - Attempts to switch to it via `select_database_connection` are denied
-- Manual switching via CLI commands or web UI is unaffected
 - API token bindings and `available_to_users` restrictions still apply
 
 This allows administrators to grant LLM access to development and staging
-databases while keeping production databases accessible only through
-manual user selection.
+databases whilst keeping production databases out of the LLM's reach. A
+user or token reaches such a database only as the default selection,
+for example through a token bound to it.
 
-### Database Selection Persistence
+## Selecting a Database from an MCP Client
 
-When a user selects a database:
+An MCP client switches databases by calling the
+`select_database_connection` tool, which exists only when
+`llm_connection_selection` is enabled. The server records the
+selection against the caller's token; each token keeps its own
+selection.
 
-- The selection is saved to the user's session preferences
-- On subsequent connections, the saved preference is restored (if still
-  accessible)
-- If the preferred database is no longer accessible (e.g., removed from
-  configuration or user permissions changed), the system falls back to the
-  first accessible database
+In the following example, a client calls the
+`select_database_connection` tool over HTTP to switch to the
+`staging` database:
 
-## Client Integration Examples
-
-Programmatic clients can list and switch databases using the
-REST API endpoints. All requests require Bearer token
-authentication.
-
-### Python Example
-
-The `DatabaseManager` class wraps the database API endpoints.
-
-In the following example, the `DatabaseManager` class lists
-databases, selects a database, and retrieves the current
-connection:
-
-```python
-import requests
-
-class DatabaseManager:
-    """Manage database connections via the MCP API."""
-
-    def __init__(self, base_url, token):
-        self.base_url = base_url
-        self.headers = {
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json"
-        }
-
-    def list_databases(self):
-        """List all accessible databases."""
-        response = requests.get(
-            f"{self.base_url}/api/databases",
-            headers=self.headers
-        )
-        response.raise_for_status()
-        return response.json()
-
-    def select_database(self, name):
-        """Switch to a different database."""
-        response = requests.post(
-            f"{self.base_url}/api/databases/select",
-            headers=self.headers,
-            json={"name": name}
-        )
-        response.raise_for_status()
-        data = response.json()
-        if not data.get("success"):
-            raise Exception(data.get("error", "Unknown"))
-        return data
-
-    def get_current(self):
-        """Get the currently selected database name."""
-        data = self.list_databases()
-        return data.get("current")
-
-
-# Usage
-db = DatabaseManager(
-    "http://localhost:8080", "YOUR_TOKEN"
-)
-
-# List available databases
-info = db.list_databases()
-print(f"Current: {info['current']}")
-for database in info["databases"]:
-    print(f"  - {database['name']} ({database['host']})")
-
-# Switch to staging
-result = db.select_database("staging")
-print(f"Switched to: {result['current']}")
+```bash
+curl -X POST http://localhost:8080/mcp/v1 \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "tools/call",
+    "params": {
+      "name": "select_database_connection",
+      "arguments": {"name": "staging"}
+    }
+  }'
 ```
 
-### JavaScript Example
-
-The JavaScript client provides the same functionality using
-the `fetch` API.
-
-In the following example, the `DatabaseManager` class lists
-and switches databases using asynchronous methods:
-
-```javascript
-class DatabaseManager {
-    constructor(baseUrl, token) {
-        this.baseUrl = baseUrl;
-        this.headers = {
-            "Authorization": `Bearer ${token}`,
-            "Content-Type": "application/json"
-        };
-    }
-
-    async listDatabases() {
-        const response = await fetch(
-            `${this.baseUrl}/api/databases`,
-            { headers: this.headers }
-        );
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-        }
-        return response.json();
-    }
-
-    async selectDatabase(name) {
-        const response = await fetch(
-            `${this.baseUrl}/api/databases/select`,
-            {
-                method: "POST",
-                headers: this.headers,
-                body: JSON.stringify({ name })
-            }
-        );
-        const data = await response.json();
-        if (!data.success) {
-            throw new Error(data.error);
-        }
-        return data;
-    }
-}
-
-// Usage
-const db = new DatabaseManager(
-    "http://localhost:8080", "YOUR_TOKEN"
-);
-const info = await db.listDatabases();
-console.log(`Current: ${info.current}`);
-```
-
-### Handling Access Denied Errors
-
-Clients should handle errors when a user tries to switch to
-a database the user cannot access.
-
-In the following example, the client catches access denied
-and not found errors when selecting a database:
-
-```python
-try:
-    db.select_database("production")
-except Exception as e:
-    if "Access denied" in str(e):
-        print("You do not have access to production.")
-        print("Available databases:")
-        for d in db.list_databases()["databases"]:
-            print(f"  - {d['name']}")
-    elif "not found" in str(e):
-        print("Database not found.")
-    else:
-        raise
-```
+The server refuses the switch when the token cannot access the
+database, or when the database sets `allow_llm_switching: false`.
 
 ## Configuration Settings Reference
 
@@ -420,8 +272,6 @@ databases:
 
 With this configuration:
 
-- Users can manually switch to any database they
-  have access to.
 - The LLM can only discover and switch between the
   staging and development databases.
 - The production database is protected from
@@ -434,7 +284,7 @@ The following resources provide additional information:
 - The [Authentication Guide](authentication.md) covers
   token management and access control.
 - The [API Reference](../developers/api-reference.md)
-  documents all available REST endpoints.
+  documents the MCP endpoints.
 - The [Client Examples](../developers/client-examples.md)
   page provides additional integration patterns.
 - The [Row-Level Security](../advanced/row-level-security.md)

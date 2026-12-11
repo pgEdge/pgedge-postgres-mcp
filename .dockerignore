@@ -40,13 +40,6 @@ dist/
 node_modules/
 vendor/
 
-# Web development files (not needed for server build)
-web/node_modules/
-web/dist/
-web/.nuxt/
-web/.output/
-web/coverage/
-
 # CI/CD files
 .github/
 .gitlab-ci.yml
