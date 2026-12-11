@@ -78,10 +78,11 @@ Dynamic client registration is enabled by default, and clients register
 the redirect URI they will use, which must itself be one the server
 accepts. The server checks the redirect URI against the list again on
 every authorisation request, so removing an entry also refuses clients
-that registered with that entry earlier. Setting `allow_dynamic_registration: false` will only become
-useful once the server supports configuring clients statically, which a
-later release will add; until then it leaves no way for a client to
-obtain a client ID at all.
+that registered with that entry earlier. Setting
+`allow_dynamic_registration: false` will only become useful once the
+server supports configuring clients statically, which a later release
+will add; until then it leaves no way for a client to obtain a client ID
+at all.
 
 ## Method Toggles
 
