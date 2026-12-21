@@ -22,6 +22,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -83,6 +84,16 @@ func TestLoadTLSConfig_RequiresTLS13(t *testing.T) {
 			tls.VersionTLS13, tlsConfig.MinVersion)
 	}
 
+	// Trust the self-signed certificate so the client verifies the server.
+	certPEM, err := os.ReadFile(certFile)
+	if err != nil {
+		t.Fatalf("read certificate: %v", err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(certPEM) {
+		t.Fatal("failed to add certificate to pool")
+	}
+
 	// Handshake over an in-memory connection: a client limited to TLS 1.2
 	// must be refused, and a TLS 1.3 client accepted.
 	tests := []struct {
@@ -108,8 +119,10 @@ func TestLoadTLSConfig_RequiresTLS13(t *testing.T) {
 			}()
 
 			client := tls.Client(clientConn, &tls.Config{
-				InsecureSkipVerify: true, //nolint:gosec // self-signed test certificate
-				MaxVersion:         tt.maxVersion,
+				RootCAs:    roots,
+				ServerName: "localhost",
+				MinVersion: tls.VersionTLS12,
+				MaxVersion: tt.maxVersion,
 			})
 			err := client.Handshake()
 			state := client.ConnectionState()
@@ -118,8 +131,13 @@ func TestLoadTLSConfig_RequiresTLS13(t *testing.T) {
 			_ = clientConn.Close()
 			<-done
 
-			if tt.wantErr && err == nil {
-				t.Fatal("expected handshake to fail")
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected handshake to fail")
+				}
+				if !strings.Contains(err.Error(), "protocol version") {
+					t.Fatalf("expected a protocol version error, got: %v", err)
+				}
 			}
 			if !tt.wantErr {
 				if err != nil {
