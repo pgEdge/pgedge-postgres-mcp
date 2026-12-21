@@ -24,8 +24,8 @@ func FormatTSVValue(v interface{}) string {
 // FormatResultsAsTSV converts query results to TSV format.
 // Returns header row followed by data rows, tab-separated.
 // This is a wrapper around tsv.FormatResults for backward compatibility.
-func FormatResultsAsTSV(columnNames []string, results [][]interface{}) string {
-	return tsv.FormatResults(columnNames, results)
+func FormatResultsAsTSV(columnNames []string, columnTypes []uint32, results [][]interface{}) string {
+	return tsv.FormatResults(columnNames, columnTypes, results)
 }
 
 // BuildTSVRow creates a single TSV row from string values.

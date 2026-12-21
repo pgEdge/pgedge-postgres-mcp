@@ -32,7 +32,7 @@ func TestFormatTSVValue(t *testing.T) {
 		{
 			name:     "nil value",
 			input:    nil,
-			expected: "",
+			expected: `\N`,
 		},
 		{
 			name:     "string value",
@@ -115,7 +115,7 @@ func TestFormatTSVValue_Time(t *testing.T) {
 	// Test time formatting separately since we need to construct a specific time
 	testTime := time.Date(2024, 6, 15, 10, 30, 0, 0, time.UTC)
 	result := FormatTSVValue(testTime)
-	expected := "2024-06-15T10:30:00Z"
+	expected := "2024-06-15 10:30:00+00"
 	if result != expected {
 		t.Errorf("FormatTSVValue(time) = %q, want %q", result, expected)
 	}
@@ -710,7 +710,7 @@ func TestFormatResultsAsTSV(t *testing.T) {
 				{1, "Alice", nil},
 				{2, nil, "bob@example.com"},
 			},
-			expected: "id\tname\temail\n1\tAlice\t\n2\t\tbob@example.com",
+			expected: "id\tname\temail\n1\tAlice\t\\N\n2\t\\N\tbob@example.com",
 		},
 		{
 			name:        "with special characters",
@@ -725,7 +725,7 @@ func TestFormatResultsAsTSV(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := FormatResultsAsTSV(tt.columnNames, tt.results)
+			result := FormatResultsAsTSV(tt.columnNames, nil, tt.results)
 			if result != tt.expected {
 				t.Errorf("FormatResultsAsTSV() = %q, want %q", result, tt.expected)
 			}
@@ -1569,5 +1569,50 @@ func TestQueryDatabase_IgnoresInlineConnectionString(t *testing.T) {
 				t.Fatalf("query did not reach PostgreSQL: %q", redacted)
 			}
 		})
+	}
+}
+
+// TestQueryDatabase_TSVTypesAndNull checks, against a live database, that
+// query_database passes each column's type to the TSV formatter, so that
+// date, time and timestamp values read as PostgreSQL writes them, and that
+// NULL is told apart from an empty string. No database objects are created.
+func TestQueryDatabase_TSVTypesAndNull(t *testing.T) {
+	connStr := os.Getenv("TEST_PGEDGE_POSTGRES_CONNECTION_STRING")
+	if connStr == "" {
+		t.Skip("TEST_PGEDGE_POSTGRES_CONNECTION_STRING not set, skipping live database test")
+	}
+
+	dbClient := database.NewClientWithConnectionString(connStr, nil)
+	t.Cleanup(dbClient.Close)
+	if err := dbClient.ConnectTo(connStr); err != nil {
+		t.Fatalf("failed to connect to the test database: %v", err)
+	}
+
+	query := `SELECT '2026-11-10'::date AS d, '0044-03-15 BC'::date AS bc,
+	'infinity'::date AS inf, '14:30:00.123456'::time AS t,
+	'2026-11-10 14:30:00.123456'::timestamp AS ts,
+	'2026-11-10 14:30:00.123456+00'::timestamptz AS tstz,
+	NULL::text AS n, ''::text AS e, 'a\b'::text AS b`
+	resp, err := QueryDatabaseTool(dbClient).Handler(map[string]any{"query": query})
+	if err != nil {
+		t.Fatalf("handler returned error: %v", err)
+	}
+	var sb strings.Builder
+	for _, c := range resp.Content {
+		sb.WriteString(c.Text)
+	}
+	text := sb.String()
+	if resp.IsError {
+		t.Fatalf("query failed: %s", text)
+	}
+
+	// timestamptz is written in the server process's local time zone, so
+	// only its shape is fixed
+	row := regexp.MustCompile(`(?m)^2026-11-10\t0044-03-15 BC\tinfinity\t` +
+		`14:30:00\.123456\t2026-11-10 14:30:00\.123456\t` +
+		`2026-11-1[01] \d\d:\d\d:00\.123456[+-]\d\d(:\d\d){0,2}\t` +
+		`\\N\t\ta\\\\b$`)
+	if !row.MatchString(text) {
+		t.Fatalf("unexpected TSV row in:\n%s", text)
 	}
 }

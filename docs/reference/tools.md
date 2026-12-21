@@ -651,6 +651,21 @@ tool with `destructiveHint: true` and `readOnlyHint: false` per
 the MCP specification. Third-party MCP clients may use these
 annotations to display their own confirmation prompts.
 
+**Result Format**:
+
+The tool returns rows in TSV format, writing values as the text format
+of the PostgreSQL `COPY` command does:
+
+- A NULL value appears as `\N`, so it differs from an empty string.
+- A backslash in a value appears as `\\`, and a tab, newline, or
+  carriage return appears as `\t`, `\n`, or `\r`.
+- A `date`, `time`, `timestamp`, or `timestamptz` value appears as
+  PostgreSQL writes it with `DateStyle` set to `ISO`, such as
+  `2026-11-10 14:30:00.123456`, keeping any fractional seconds.
+- A BC date ends in `BC`, such as `0044-03-15 BC`.
+- A `timestamptz` value carries its offset from UTC, such as `-06`;
+  the server writes it in the local time zone of the server process.
+
 **Input Examples**:
 
 In the following example, the `query_database` tool executes a basic

@@ -20,11 +20,28 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// NullValue is how a SQL NULL is written in TSV output. It follows the
+// text format of PostgreSQL's COPY command, so that a NULL cannot be
+// mistaken for an empty string; a literal backslash in a value is written
+// as two backslashes, so a value can never read as NullValue either.
+const NullValue = `\N`
+
 // FormatValue converts a value to a TSV-safe string.
-// Handles NULLs, special characters, and complex types.
+// Handles NULLs, special characters, and complex types. A time.Time is
+// written as a timestamp with time zone, since without the column's type
+// there is no telling whether it came from a date, timestamp or
+// timestamptz column; use FormatColumnValue when the type is known.
 func FormatValue(v interface{}) string {
+	return FormatColumnValue(v, 0)
+}
+
+// FormatColumnValue converts a value read from a column with the given
+// PostgreSQL type OID to a TSV-safe string. The type decides how a
+// time.Time is written, since pgx decodes date, timestamp and timestamptz
+// values alike to time.Time; pass 0 when the type is not known.
+func FormatColumnValue(v interface{}, typeOID uint32) string {
 	if v == nil {
-		return "" // NULL represented as empty string
+		return NullValue
 	}
 
 	var s string
@@ -34,7 +51,17 @@ func FormatValue(v interface{}) string {
 	case []byte:
 		s = string(val)
 	case time.Time:
-		s = val.Format(time.RFC3339)
+		switch typeOID {
+		case pgtype.DateOID:
+			s = formatDate(val)
+		case pgtype.TimestampOID:
+			s = formatTimestamp(val, false)
+		default:
+			s = formatTimestamp(val, true)
+		}
+	case pgtype.InfinityModifier:
+		// pgx returns this for an infinite date or timestamp
+		s = val.String()
 	case bool:
 		if val {
 			s = "true"
@@ -49,7 +76,7 @@ func FormatValue(v interface{}) string {
 	// PostgreSQL pgtype types from pgx driver
 	case pgtype.Numeric:
 		if !val.Valid {
-			return "" // NULL
+			return NullValue
 		}
 		if val.NaN {
 			return "NaN"
@@ -65,43 +92,43 @@ func FormatValue(v interface{}) string {
 
 	case pgtype.Float8:
 		if !val.Valid {
-			return ""
+			return NullValue
 		}
 		s = fmt.Sprintf("%v", val.Float64)
 
 	case pgtype.Float4:
 		if !val.Valid {
-			return ""
+			return NullValue
 		}
 		s = fmt.Sprintf("%v", val.Float32)
 
 	case pgtype.Int8:
 		if !val.Valid {
-			return ""
+			return NullValue
 		}
 		s = fmt.Sprintf("%d", val.Int64)
 
 	case pgtype.Int4:
 		if !val.Valid {
-			return ""
+			return NullValue
 		}
 		s = fmt.Sprintf("%d", val.Int32)
 
 	case pgtype.Int2:
 		if !val.Valid {
-			return ""
+			return NullValue
 		}
 		s = fmt.Sprintf("%d", val.Int16)
 
 	case pgtype.Text:
 		if !val.Valid {
-			return ""
+			return NullValue
 		}
 		s = val.String
 
 	case pgtype.Bool:
 		if !val.Valid {
-			return ""
+			return NullValue
 		}
 		if val.Bool {
 			s = "true"
@@ -111,32 +138,47 @@ func FormatValue(v interface{}) string {
 
 	case pgtype.Timestamp:
 		if !val.Valid {
-			return ""
+			return NullValue
 		}
-		s = val.Time.Format(time.RFC3339)
+		if val.InfinityModifier != pgtype.Finite {
+			return val.InfinityModifier.String()
+		}
+		s = formatTimestamp(val.Time, false)
 
 	case pgtype.Timestamptz:
 		if !val.Valid {
-			return ""
+			return NullValue
 		}
-		s = val.Time.Format(time.RFC3339)
+		if val.InfinityModifier != pgtype.Finite {
+			return val.InfinityModifier.String()
+		}
+		s = formatTimestamp(val.Time, true)
 
 	case pgtype.Date:
 		if !val.Valid {
-			return ""
+			return NullValue
 		}
-		s = val.Time.Format("2006-01-02")
+		if val.InfinityModifier != pgtype.Finite {
+			return val.InfinityModifier.String()
+		}
+		s = formatDate(val.Time)
+
+	case pgtype.Time:
+		if !val.Valid {
+			return NullValue
+		}
+		s = formatTimeOfDay(val.Microseconds)
 
 	case pgtype.Interval:
 		if !val.Valid {
-			return ""
+			return NullValue
 		}
 		// Format interval as ISO 8601 duration or human-readable
 		s = formatInterval(val)
 
 	case pgtype.UUID:
 		if !val.Valid {
-			return ""
+			return NullValue
 		}
 		// Format UUID as standard string
 		s = fmt.Sprintf("%x-%x-%x-%x-%x",
@@ -156,8 +198,11 @@ func FormatValue(v interface{}) string {
 		s = fmt.Sprintf("%v", val)
 	}
 
-	// Escape special characters that would break TSV parsing
-	// Replace tabs with \t and newlines with \n (literal backslash sequences)
+	// Escape special characters that would break TSV parsing, as the text
+	// format of COPY does: a backslash first, so that the escapes added
+	// below, and NullValue, stay unambiguous, then tabs, newlines and
+	// carriage returns as literal backslash sequences
+	s = strings.ReplaceAll(s, "\\", "\\\\")
 	s = strings.ReplaceAll(s, "\t", "\\t")
 	s = strings.ReplaceAll(s, "\n", "\\n")
 	s = strings.ReplaceAll(s, "\r", "\\r")
@@ -166,8 +211,10 @@ func FormatValue(v interface{}) string {
 }
 
 // FormatResults converts query results to TSV format.
-// Returns header row followed by data rows, tab-separated.
-func FormatResults(columnNames []string, results [][]interface{}) string {
+// Returns header row followed by data rows, tab-separated. columnTypes
+// holds each column's PostgreSQL type OID, as FormatColumnValue takes it;
+// it may be nil, or shorter than a row, when the types are not known.
+func FormatResults(columnNames []string, columnTypes []uint32, results [][]interface{}) string {
 	if len(columnNames) == 0 {
 		return ""
 	}
@@ -182,7 +229,11 @@ func FormatResults(columnNames []string, results [][]interface{}) string {
 		sb.WriteString("\n")
 		values := make([]string, len(row))
 		for i, val := range row {
-			values[i] = FormatValue(val)
+			var typeOID uint32
+			if i < len(columnTypes) {
+				typeOID = columnTypes[i]
+			}
+			values[i] = FormatColumnValue(val, typeOID)
 		}
 		sb.WriteString(strings.Join(values, "\t"))
 	}
@@ -198,6 +249,74 @@ func BuildRow(values ...string) string {
 		escaped[i] = FormatValue(v)
 	}
 	return strings.Join(escaped, "\t")
+}
+
+// formatDate writes t's date as PostgreSQL does with DateStyle ISO, so a
+// BC date reads as "0044-03-15 BC" rather than in astronomical years.
+func formatDate(t time.Time) string {
+	year, bc := postgresYear(t)
+	s := fmt.Sprintf("%04d", year) + t.Format("-01-02")
+	if bc {
+		s += " BC"
+	}
+	return s
+}
+
+// formatTimestamp writes t as PostgreSQL does with DateStyle ISO, keeping
+// any fractional seconds, and with withZone, t's offset from UTC as
+// "+HH", "+HH:MM" or "+HH:MM:SS", whichever is the shortest exact form.
+func formatTimestamp(t time.Time, withZone bool) string {
+	year, bc := postgresYear(t)
+	s := fmt.Sprintf("%04d", year) + t.Format("-01-02 15:04:05.999999")
+	if withZone {
+		s += formatUTCOffset(t)
+	}
+	if bc {
+		s += " BC"
+	}
+	return s
+}
+
+// postgresYear converts t's astronomical year, in which 0 is 1 BC, to the
+// year PostgreSQL writes, with whether it is BC.
+func postgresYear(t time.Time) (int, bool) {
+	year := t.Year()
+	if year <= 0 {
+		return 1 - year, true
+	}
+	return year, false
+}
+
+// formatUTCOffset writes t's offset from UTC as PostgreSQL does.
+func formatUTCOffset(t time.Time) string {
+	_, offset := t.Zone()
+	sign := "+"
+	if offset < 0 {
+		sign = "-"
+		offset = -offset
+	}
+	hours, minutes, seconds := offset/3600, offset/60%60, offset%60
+	s := fmt.Sprintf("%s%02d", sign, hours)
+	if minutes != 0 || seconds != 0 {
+		s += fmt.Sprintf(":%02d", minutes)
+	}
+	if seconds != 0 {
+		s += fmt.Sprintf(":%02d", seconds)
+	}
+	return s
+}
+
+// formatTimeOfDay writes a time of day, given in microseconds since
+// midnight, as PostgreSQL does: "HH:MM:SS", with any fractional seconds
+// and without trailing zeros.
+func formatTimeOfDay(microseconds int64) string {
+	seconds := microseconds / 1000000
+	s := fmt.Sprintf("%02d:%02d:%02d",
+		seconds/3600, seconds/60%60, seconds%60)
+	if fraction := microseconds % 1000000; fraction != 0 {
+		s += strings.TrimRight(fmt.Sprintf(".%06d", fraction), "0")
+	}
+	return s
 }
 
 // formatNumeric converts a PostgreSQL numeric value (Int * 10^Exp) to string.

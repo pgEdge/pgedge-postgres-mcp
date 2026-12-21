@@ -259,7 +259,8 @@ This example:
 - Executes the query using the appropriate database connection.
 - Respects per-token connection isolation in authenticated mode.
 - Returns results in TSV format (first row is column headers).
-- Escapes tabs, newlines, and carriage returns in values.
+- Escapes backslashes, tabs, newlines, and carriage returns in values.
+- Writes NULL values as `\N`, as the text format of `COPY` does.
 - Token-efficient output for LLM consumption.
 
 **Example:**

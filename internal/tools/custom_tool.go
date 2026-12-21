@@ -780,8 +780,10 @@ func (e *CustomToolExecutor) formatQueryResults(rows pgx.Rows) (string, error) {
 	// Get column names
 	fieldDescriptions := rows.FieldDescriptions()
 	var columnNames []string
+	var columnTypes []uint32
 	for _, fd := range fieldDescriptions {
 		columnNames = append(columnNames, string(fd.Name))
+		columnTypes = append(columnTypes, fd.DataTypeOID)
 	}
 
 	// Collect all rows
@@ -799,5 +801,5 @@ func (e *CustomToolExecutor) formatQueryResults(rows pgx.Rows) (string, error) {
 	}
 
 	// Format as TSV
-	return FormatResultsAsTSV(columnNames, results), nil
+	return FormatResultsAsTSV(columnNames, columnTypes, results), nil
 }

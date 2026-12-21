@@ -418,7 +418,11 @@ The query response follows a consistent structure
 for all results:
 
 - The server returns all query results in TSV format.
-- NULL values appear as empty strings in the output.
+- NULL values appear as `\N`, as in the text format of `COPY`.
+- A backslash in a value appears as `\\`, so `\N` never
+  stands for a literal value.
+- Date, time, and timestamp values appear as PostgreSQL
+  writes them with `DateStyle` set to `ISO`.
 - The first line of data contains the column headers.
 - Metadata lines precede the TSV data block.
 - The server truncates results at the configured row
