@@ -69,10 +69,20 @@ request that does not opt into the modern one.
   not `2026-07-28` (the only modern revision this server implements)
   gets `UnsupportedProtocolVersionError` (`-32022`); a request missing
   the required `clientCapabilities` field gets `-32602 Invalid params`.
-* **`resultType`** on every modern result (always `"complete"`: this
-  server never implements Multi Round-Trip Requests, so
-  `"input_required"` never applies), and `_meta.serverInfo` on every
-  modern result.
+* **`resultType`** on every modern result (`"complete"`, or
+  `"input_required"` when a tool asks the user for input), and
+  `_meta.serverInfo` on every modern result.
+* **Multi Round-Trip Requests (MRTR)** for elicitation on `tools/call`
+  — a tool that needs the user's input returns an `input_required`
+  result with `inputRequests` (form or URL mode `elicitation/create`,
+  only in the modes the request's `clientCapabilities.elicitation`
+  declares) and, when the server secret file is loaded, a
+  `requestState` signed with HMAC-SHA256 and bound to the principal,
+  tool, argument hash and a ten-minute expiry. Retries carrying a state
+  that fails verification get `-32602 Invalid params`. Form mode needs
+  the signed state, so it is offered only with the secret file; URL
+  mode is offered either way. See
+  [Elicitation](mcp-protocol.md#elicitation).
 * **`ttlMs`/`cacheScope`** on the results the spec classifies as
   cacheable (`tools/list`, `resources/list`, `prompts/list`,
   `resources/read`). This server's registries are populated once at
@@ -129,14 +139,19 @@ request that does not opt into the modern one.
   be speculative infrastructure with no current use. This server does
   not declare `listChanged`/`subscribe` in its capabilities today
   either, legacy or modern, so no client should expect it.
-* **Multi Round-Trip Requests (MRTR)**, and by extension **Roots,
-  Sampling, and Elicitation** — this server has never implemented any
-  of the three client-side features MRTR exists to replace (it never
-  calls an LLM itself, so it has no use for the MCP sampling
-  capability), so there is nothing to migrate. The spec also
-  deprecates Roots, Sampling, and Logging outright as of `2026-07-28`;
-  adopting them now to immediately migrate them to MRTR would be
-  building a deprecated feature.
+* **Multi Round-Trip Requests on `resources/read` and `prompts/get`,
+  and Roots and Sampling** — only tools use elicitation, and this
+  server never calls an LLM itself, so it has no use for the MCP
+  sampling capability. The spec deprecates Roots, Sampling, and Logging
+  outright as of `2026-07-28`.
+* **Elicitation on legacy HTTP requests** — the legacy HTTP transport
+  here keeps no session, so the server cannot know what a client
+  declared at `initialize`, and it never sends a `-32042
+  URLElicitationRequiredError` there. Over stdio, a client that
+  negotiated `2025-11-25` and declared `elicitation.url` gets one when a
+  tool needs a URL mode interaction. Legacy form mode would need a
+  server-to-client `elicitation/create` request, which this server does
+  not send on either transport.
 * **`x-mcp-header` tool parameter annotations** — explicitly optional
   for servers per spec ("use of `x-mcp-header` is optional for
   servers"). It exists to let infrastructure (load balancers, tenant

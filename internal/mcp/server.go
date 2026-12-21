@@ -19,6 +19,7 @@ import (
 	"os"
 	"time"
 
+	"pgedge-postgres-mcp/internal/elicitation"
 	"pgedge-postgres-mcp/internal/tracing"
 )
 
@@ -136,6 +137,16 @@ type Server struct {
 	prompts        PromptProvider
 	debug          bool   // Enable debug logging for HTTP mode
 	stdioSessionID string // Session ID for STDIO mode tracing
+
+	// elicitSigner signs and verifies requestState for elicitation;
+	// nil when no secret file is loaded. See elicit.go.
+	elicitSigner *elicitation.Signer
+
+	// stdioURLElicitation records whether the stdio client negotiated
+	// 2025-11-25 or later at initialize and declared elicitation.url,
+	// so a legacy tool call may be answered with -32042. The stdio loop
+	// handles one request at a time, so it needs no lock.
+	stdioURLElicitation bool
 }
 
 // NewServer creates a new MCP server
@@ -293,6 +304,12 @@ func (s *Server) handleInitialize(req JSONRPCRequest) {
 
 	protocolVersion := NegotiateProtocolVersion(params.ProtocolVersion)
 
+	// Remember whether this stdio client can take a URL mode elicitation
+	// through -32042; the HTTP transport keeps no session, so its
+	// equivalent handler does not.
+	_, url := elicitationModes(params.Capabilities)
+	s.stdioURLElicitation = url && protocolVersion >= urlElicitationMinVersion
+
 	result := InitializeResult{
 		ProtocolVersion: protocolVersion,
 		Capabilities:    s.buildCapabilities(),
@@ -355,17 +372,34 @@ func (s *Server) handleToolCall(req JSONRPCRequest) {
 		return
 	}
 
+	meta, _ := isModernRequest(req.Params)
+	call, rpcErr := s.beginElicitation(stdioPrincipal, params, meta, s.stdioURLElicitation)
+	if rpcErr != nil {
+		sendError(req.ID, rpcErr.Code, rpcErr.Message, rpcErr.Data)
+		return
+	}
+
 	requestID := fmt.Sprintf("%v", req.ID)
 	tracing.LogToolCall(s.stdioSessionID, "", requestID,
 		params.Name, params.Arguments)
 	start := time.Now()
 
 	// For stdio mode, use background context (no authentication)
-	response, err := s.tools.Execute(context.Background(), params.Name, params.Arguments)
+	ctx := elicitation.NewContext(context.Background(), call.exchange)
+	response, err := s.tools.Execute(ctx, params.Name, params.Arguments)
 
 	tracing.LogToolResult(s.stdioSessionID, "", requestID,
 		params.Name, response, err, time.Since(start))
 
+	if ire, ok := elicitation.AsInputRequired(err); ok {
+		result, rpcErr := s.finishElicitation(call, ire)
+		if rpcErr != nil {
+			sendError(req.ID, rpcErr.Code, rpcErr.Message, rpcErr.Data)
+			return
+		}
+		sendResponseFor(req, result, false)
+		return
+	}
 	if err != nil {
 		sendError(req.ID, -32603, "Tool execution error", err.Error())
 		return

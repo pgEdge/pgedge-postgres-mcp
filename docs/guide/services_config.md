@@ -142,8 +142,8 @@ knowledgebase:
   # embedding_gemini_api_key: ""  # Direct key (NOT RECOMMENDED)
   embedding_ollama_url: "http://localhost:11434"  # For ollama provider
 
-# Encryption secret file path (optional)
-secret_file: ""  # defaults to postgres-mcp.secret, auto-generated if not present
+# Server secret file path (optional); see encryption_secret.md
+secret_file: ""  # defaults to postgres-mcp.secret; never auto-generated
 
 # Built-in tools, resources, and prompts (optional)
 # All are enabled by default. Set to false to disable.

@@ -348,6 +348,160 @@ Read a specific resource.
 }
 ```
 
+## Elicitation
+
+A tool can ask the user for input before the tool completes, using MCP
+elicitation. In form mode the client shows the user a form built from a
+JSON schema, such as a single confirmation checkbox; in URL mode the
+client asks the user to open a web page, such as a sign-in page. The
+server never sends an `elicitation/create` request to the client;
+instead, the tool call itself returns the request, and the client
+retries the call with the user's answer.
+
+How the server asks depends on the protocol era of the request, as
+shown in the following table:
+
+| Request | Form mode | URL mode |
+|---------|-----------|----------|
+| Modern (`2026-07-28`) | Requires the [server secret file](../guide/encryption_secret.md) | Supported |
+| Legacy over stdio | Not supported | Requires `2025-11-25` and `elicitation.url` at `initialize` |
+| Legacy over HTTP | Not supported | Not supported |
+
+A server only offers a mode that the client declares in its
+`elicitation` capability; an empty `elicitation` object declares form
+mode only. A legacy HTTP client gets no elicitation, because the HTTP
+transport keeps no session and so cannot know what the client declared
+at `initialize`. When a tool needs input that the client cannot
+provide, the tool call fails with an error.
+
+### Modern Requests
+
+A modern request uses Multi Round-Trip Requests. The server answers a
+`tools/call` with an `input_required` result that holds the questions
+in `inputRequests`. In the following example, a tool asks the user to
+confirm an action:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "result": {
+    "resultType": "input_required",
+    "inputRequests": {
+      "confirm": {
+        "method": "elicitation/create",
+        "params": {
+          "mode": "form",
+          "message": "Drop the table?",
+          "requestedSchema": {
+            "type": "object",
+            "properties": {"confirm": {"type": "boolean"}},
+            "required": ["confirm"]
+          }
+        }
+      }
+    },
+    "requestState": "v1.eyJwIjoi...",
+    "_meta": {"io.modelcontextprotocol/serverInfo": {"...": "..."}}
+  }
+}
+```
+
+The client asks the user, then sends the same `tools/call` again with
+the same arguments, the answers in `inputResponses`, and the
+`requestState` value unchanged. In the following example, the client
+retries the call with the user's answer:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 5,
+  "method": "tools/call",
+  "params": {
+    "name": "drop_table",
+    "arguments": {"table": "t1"},
+    "inputResponses": {
+      "confirm": {"action": "accept", "content": {"confirm": true}}
+    },
+    "requestState": "v1.eyJwIjoi...",
+    "_meta": {"...": "..."}
+  }
+}
+```
+
+The server signs `requestState` with HMAC-SHA256, using a key derived
+with HKDF from the server secret file. The signed state binds the
+answers to the authenticated user or API token, the tool name, a hash
+of the arguments, and a ten-minute expiry. The server rejects a retry
+with `-32602 Invalid params` when the state fails any of these checks,
+and it reads only the answers to the questions that the state records
+as asked. A tool can ask further questions on a retry; the server
+carries the earlier answers forward in the new state.
+
+URL mode does not need the secret file, since the user's answer in URL
+mode only confirms that the user agreed to open the page. Without the
+secret file the server issues no `requestState`, and the tool must
+check for itself whether the user completed the interaction.
+
+### Legacy Requests
+
+A legacy stdio client that negotiated `2025-11-25` and declared
+`elicitation.url` at `initialize` receives a
+`-32042 URLElicitationRequiredError` when a tool needs the user to
+visit a URL. In the following example, the error lists the page to
+open:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "error": {
+    "code": -32042,
+    "message": "This request requires more information.",
+    "data": {
+      "elicitations": [
+        {
+          "mode": "url",
+          "elicitationId": "550e8400-e29b-41d4-a716-446655440000",
+          "url": "https://example.com/auth",
+          "message": "Sign in"
+        }
+      ]
+    }
+  }
+}
+```
+
+The client retries the call after the user visits the page.
+
+### Using Elicitation in a Tool
+
+A tool handler reads the elicitation state of the call from its
+context, using the
+[`internal/elicitation`](https://github.com/pgEdge/pgedge-postgres-mcp/tree/main/internal/elicitation)
+package. In the following example, the handler asks for a confirmation
+and returns the `Require` error unchanged when the call carries no
+answer:
+
+```go
+ex := elicitation.FromContext(ctx)
+answer, ok := ex.Response("confirm")
+if !ok {
+    if !ex.Supports(elicitation.ModeForm) {
+        return mcp.NewToolError("this tool needs a client " +
+            "that supports form elicitation")
+    }
+    return mcp.ToolResponse{}, elicitation.Require(ctx,
+        elicitation.Form("confirm", "Drop the table?", schema))
+}
+if !answer.Accepted() {
+    return mcp.NewToolSuccess("Cancelled by the user.")
+}
+```
+
+Treat the `content` of an accepted answer as untrusted input, and
+validate the content before the tool acts on it.
+
 ## Error Codes
 
 Standard JSON-RPC error codes:
@@ -374,6 +528,12 @@ Compliance](mcp-spec-compliance.md):
 | -32020 | HeaderMismatch | A Streamable HTTP header does not match the request body, or a required one is missing |
 | -32021 | MissingRequiredClientCapability | The request needs a client capability not declared in `_meta.clientCapabilities` (not currently reachable: this server requires no client capability for anything it implements) |
 | -32022 | UnsupportedProtocolVersion | The requested `_meta.protocolVersion` is not one this server implements |
+
+Codes specific to elicitation on a legacy request:
+
+| Code | Message | Meaning |
+|------|---------|---------|
+| -32042 | URLElicitationRequiredError | The tool needs the user to visit a URL first; sent only over stdio to a `2025-11-25` client that declared `elicitation.url` |
 
 ## Streaming (HTTP Mode)
 

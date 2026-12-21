@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"pgedge-postgres-mcp/internal/auth"
+	"pgedge-postgres-mcp/internal/elicitation"
 	"pgedge-postgres-mcp/internal/httperror"
 	"pgedge-postgres-mcp/internal/oauth"
 	"pgedge-postgres-mcp/internal/tracing"
@@ -532,6 +533,17 @@ func (s *Server) handleToolCallHTTP(ctx context.Context, req JSONRPCRequest) JSO
 		return createErrorResponse(req.ID, -32602, "Invalid params", err.Error())
 	}
 
+	// A modern request reaching this point has passed
+	// validateModernRequestHTTP, so its _meta is in the body. A legacy
+	// request never gets URL mode here: the transport keeps no session,
+	// so what the client declared at initialize is unknown.
+	meta, _ := isModernRequest(req.Params)
+	call, rpcErr := s.beginElicitation(principalFromContext(ctx), params, meta, false)
+	if rpcErr != nil {
+		return JSONRPCResponse{JSONRPC: "2.0", ID: req.ID, Error: rpcErr}
+	}
+	ctx = elicitation.NewContext(ctx, call.exchange)
+
 	sessionID := tracing.GetSessionIDFromContext(ctx)
 	tokenHash := auth.GetTokenHashFromContext(ctx)
 	toolRequestID := fmt.Sprintf("%v", req.ID)
@@ -545,6 +557,13 @@ func (s *Server) handleToolCallHTTP(ctx context.Context, req JSONRPCRequest) JSO
 	tracing.LogToolResult(sessionID, tokenHash, toolRequestID,
 		params.Name, response, err, time.Since(start))
 
+	if ire, ok := elicitation.AsInputRequired(err); ok {
+		result, rpcErr := s.finishElicitation(call, ire)
+		if rpcErr != nil {
+			return JSONRPCResponse{JSONRPC: "2.0", ID: req.ID, Error: rpcErr}
+		}
+		return JSONRPCResponse{JSONRPC: "2.0", ID: req.ID, Result: result}
+	}
 	if err != nil {
 		return createErrorResponse(req.ID, -32603, "Internal error", err.Error())
 	}

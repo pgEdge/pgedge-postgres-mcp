@@ -81,7 +81,7 @@ nav:
       - Including Provider Embeddings in a Configuration File: guide/provider_config.md
       - Configuring the Agent for Multiple Databases: guide/multiple_db_config.md
       - Configuring Supporting Services; HTTP, systemd, and nginx: guide/services_config.md
-      - Using an Encryption Secret File: guide/encryption_secret.md
+      - Using a Server Secret File: guide/encryption_secret.md
       - Enabling or Disabling Features: guide/feature_config.md
   - Connecting an MCP Client:
       - Configuring the Server for use with Claude Desktop: guide/claude_desktop.md

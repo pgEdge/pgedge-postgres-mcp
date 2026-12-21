@@ -1,60 +1,82 @@
-# Encryption Secret File
+# Using a Server Secret File
 
-The server uses a separate encryption secret file to store the encryption key used for password encryption. This file contains a 256-bit AES encryption key used to encrypt and decrypt database passwords.
+The server secret file holds a random 256-bit key that the server uses
+to sign the state of elicitation requests. A tool uses elicitation to
+ask the user for input, such as a confirmation, before the tool
+completes; the server signs the `requestState` value it hands to the
+client so that a client cannot forge or alter the user's answers. See
+[Elicitation](../developers/mcp-protocol.md#elicitation) for details.
 
-**Default Location**: `postgres-mcp.secret` in the same directory as the binary
+The server never creates the secret file; you must generate the file
+yourself. Without the file, the server still starts, but tools cannot
+ask for form input; tools can still send the user to a URL when the
+client supports URL mode.
 
-**Configuration Priority** (highest to lowest):
+## Locating the Secret File
 
-1. Environment variable: `PGEDGE_SECRET_FILE=/path/to/secret`
-2. Configuration file: `secret_file: /path/to/secret`
-3. Default: `postgres-mcp.secret` (same directory as binary)
+The server reads the secret file from the first of the following
+locations that is set:
 
-## Auto-Generation
+1. The `PGEDGE_SECRET_FILE` environment variable.
+2. The `secret_file` option in the configuration file.
+3. The `/etc/pgedge/postgres-mcp.secret` file, if that file exists.
+4. The `postgres-mcp.secret` file in the directory that holds the
+   server binary.
 
-The secret file is automatically generated on first run if it doesn't exist:
+## Creating the Secret File
+
+The secret file contains 32 random bytes, encoded as base64. In the
+following example, the `openssl` command generates the key and the
+`chmod` command restricts the file to its owner:
 
 ```bash
-# First run - secret file will be auto-generated
-./bin/pgedge-postgres-mcp
-
-# Output:
-# Generating new encryption key at /path/to/postgres-mcp.secret
-# Encryption key saved successfully
+openssl rand -base64 32 > /etc/pgedge/postgres-mcp.secret
+chmod 600 /etc/pgedge/postgres-mcp.secret
 ```
 
-## File Format
+Create the file as the user that runs the server, or change the owner
+of the file to that user with `chown`.
 
-The secret file contains a base64-encoded 256-bit encryption key:
+## Startup Behaviour
+
+The server checks the secret file at startup and reports the result on
+`stderr`. The server handles each case as follows:
+
+- When the file loads, the server enables both form and URL mode
+  elicitation.
+- When no file exists at the default locations, the server starts with
+  form mode elicitation disabled.
+- When `secret_file` or `PGEDGE_SECRET_FILE` names a file that does not
+  exist, the server logs a warning and starts with form mode disabled.
+- When the file exists but group or other users can read or write it,
+  the server refuses to start.
+- When the file does not hold exactly 32 bytes of base64-encoded data,
+  the server refuses to start.
+
+In the following example, the server refuses to start because the
+secret file permissions are too open:
 
 ```
-base64_encoded_32_byte_key_here==
+ERROR: failed to load secret file: insecure permissions on secret file
+/etc/pgedge/postgres-mcp.secret: 0644 (expected 0600 or stricter);
+run: chmod 600 /etc/pgedge/postgres-mcp.secret
 ```
 
-### Security Considerations
+## Security Considerations
 
-- **File Permissions**:
-    - The secret file is created with `0600` permissions (owner read/write only)
-    - The server will **refuse to start** if the secret file has incorrect permissions
-    - This prevents accidentally exposing the encryption key to other users on the system
+Protect the secret file as you would a private key. Follow these
+practices when you manage the file:
 
-- **Backup**: Back up the secret file securely - without it, encrypted passwords cannot be decrypted
-- **Storage**: Store the secret file separately from configuration files
-- **Never Commit**: Never commit the secret file to version control
-- **Rotation**: If the secret file is lost or compromised, you'll need to regenerate it and re-enter all passwords
+- Set the file permissions to `0600` so that only the owner can read
+  the file.
+- Never commit the secret file to version control.
+- Store the secret file separately from the configuration files.
+- Use the same secret file on every server instance behind a load
+  balancer, so that any instance can verify a `requestState` value
+  another instance issued.
 
-**Example - Verify Permissions**:
-```bash
-ls -la postgres-mcp.secret
-# Should show: -rw------- (600)
-
-# Fix if needed:
-chmod 600 postgres-mcp.secret
-```
-
-**Server will exit with an error if permissions are incorrect**:
-```
-ERROR: Failed to load encryption key from /path/to/postgres-mcp.secret:
-insecure permissions on key file: 0644 (expected 0600).
-Please run: chmod 600 /path/to/postgres-mcp.secret
-```
+To rotate the key, replace the file contents and restart the server.
+Rotation invalidates any `requestState` value issued under the old key;
+a client that retries with such a value receives an error, and the user
+must repeat the tool call. The server keeps no other data under the key,
+so you do not need to back up the file.

@@ -10,6 +10,8 @@
 
 package mcp
 
+import "encoding/json"
+
 // JSONRPCRequest represents an incoming JSON-RPC 2.0 request
 type JSONRPCRequest struct {
 	JSONRPC string      `json:"jsonrpc"`
@@ -93,10 +95,17 @@ type InputSchema struct {
 	Required   []string               `json:"required,omitempty"`
 }
 
-// ToolCallParams represents parameters for calling a tool
+// ToolCallParams represents parameters for calling a tool.
+//
+// InputResponses and RequestState are the 2026-07-28 Multi Round-Trip
+// Requests fields a client sends when it retries a call that was
+// answered with an InputRequiredResult. They are read only for a modern
+// request; a legacy request carrying them has them ignored.
 type ToolCallParams struct {
-	Name      string                 `json:"name"`
-	Arguments map[string]interface{} `json:"arguments,omitempty"`
+	Name           string                     `json:"name"`
+	Arguments      map[string]interface{}     `json:"arguments,omitempty"`
+	InputResponses map[string]json.RawMessage `json:"inputResponses,omitempty"`
+	RequestState   string                     `json:"requestState,omitempty"`
 }
 
 // ToolResponse represents the response from a tool execution
@@ -197,10 +206,11 @@ type PromptsListResult struct {
 // carries in its `_meta` object. ClientCapabilities is a required field
 // on every modern request per spec; validateModernRequestStdio and
 // validateModernRequestHTTP reject a nil value with -32602 before
-// dispatch. This server does not otherwise inspect its contents or
-// require any specific client capability to process any request it
-// currently supports (it never uses sampling, elicitation, or roots) --
-// only bare presence is checked, an empty object (`{}`) is accepted.
+// dispatch. No request this server supports requires any particular
+// client capability, so an empty object (`{}`) is accepted; the only
+// capability it reads is `elicitation`, on tools/call, to decide which
+// elicitation modes a tool may use (see elicit.go), and it never uses
+// sampling or roots.
 type RequestMeta struct {
 	ProtocolVersion    string                 `json:"io.modelcontextprotocol/protocolVersion,omitempty"`
 	ClientInfo         *ClientInfo            `json:"io.modelcontextprotocol/clientInfo,omitempty"`
@@ -234,14 +244,16 @@ type CacheableResult struct {
 	CacheScope string `json:"cacheScope"`
 }
 
-// ResultTypeComplete and CacheScopePublic/Private are the only values
-// this server ever produces: it does not implement Multi Round-Trip
-// Requests (no sampling/elicitation/roots), so no result is ever
-// "input_required".
+// ResultTypeComplete and ResultTypeInputRequired are the result types
+// this server produces. "input_required" is used only on tools/call, for
+// a modern request whose tool needs the user's input through elicitation
+// (Multi Round-Trip Requests; see elicit.go); every other result is
+// "complete". Sampling and roots are never requested.
 const (
-	ResultTypeComplete = "complete"
-	CacheScopePublic   = "public"
-	CacheScopePrivate  = "private"
+	ResultTypeComplete      = "complete"
+	ResultTypeInputRequired = "input_required"
+	CacheScopePublic        = "public"
+	CacheScopePrivate       = "private"
 	// TTLOneDay is used for every cacheable result this server
 	// returns: its registries never change after startup, so there is
 	// no meaningful expiry, and this is a concrete number to report
@@ -271,4 +283,41 @@ type UnsupportedProtocolVersionErrorData struct {
 // future request type that does need a client capability has it ready.
 type MissingRequiredClientCapabilityErrorData struct {
 	RequiredCapabilities map[string]interface{} `json:"requiredCapabilities"`
+}
+
+// InputRequiredResult is the 2026-07-28 Multi Round-Trip Requests result
+// a tools/call returns when the tool needs the user's input first. The
+// client fulfils InputRequests, then retries the call with the answers in
+// inputResponses and RequestState echoed back unchanged.
+type InputRequiredResult struct {
+	ResultType    string                  `json:"resultType"`
+	InputRequests map[string]InputRequest `json:"inputRequests,omitempty"`
+	RequestState  string                  `json:"requestState,omitempty"`
+}
+
+// InputRequest is one entry of an InputRequiredResult's inputRequests.
+// This server only ever sends elicitation/create.
+type InputRequest struct {
+	Method string                 `json:"method"`
+	Params map[string]interface{} `json:"params"`
+}
+
+// URLElicitationRequiredErrorCode is the 2025-11-25 URLElicitationRequired
+// error code. 2026-07-28 retired it in favour of InputRequiredResult and
+// reserves it, so it is sent only to a legacy client.
+const URLElicitationRequiredErrorCode = -32042
+
+// URLElicitationRequiredErrorData is the `error.data` payload of a -32042
+// error: the URL mode elicitations the user must complete before the
+// client retries the request.
+type URLElicitationRequiredErrorData struct {
+	Elicitations []URLElicitation `json:"elicitations"`
+}
+
+// URLElicitation is one URL mode elicitation in a -32042 error.
+type URLElicitation struct {
+	Mode          string `json:"mode"`
+	ElicitationID string `json:"elicitationId"`
+	URL           string `json:"url"`
+	Message       string `json:"message"`
 }

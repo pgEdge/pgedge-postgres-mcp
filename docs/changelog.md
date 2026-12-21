@@ -9,6 +9,24 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Tools can now ask the user for input through MCP elicitation, such as
+  a confirmation before a destructive action. A `2026-07-28` client gets
+  an `input_required` result and retries the call with the answers; a
+  `2025-11-25` stdio client that declared `elicitation.url` gets a
+  `-32042` error for URL mode. No built-in tool uses elicitation yet.
+  See [Elicitation](developers/mcp-protocol.md#elicitation).
+
+### Changed
+
+- The server now reads `secret_file`, which it uses to sign elicitation
+  state. The server never creates the file, despite what earlier
+  documentation said; without it, tools cannot ask for form input, and
+  a file that is unreadable, malformed or readable by other users stops
+  the server from starting. An existing secret file from 1.x works
+  unchanged. See [Using a Server Secret File](guide/encryption_secret.md).
+
 ### Removed
 
 - The bundled clients are removed: the CLI client, the web client, the
