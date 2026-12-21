@@ -171,9 +171,11 @@ func (s *Server) loadTLSConfig(config *HTTPConfig) (*tls.Config, error) {
 		return nil, fmt.Errorf("failed to load certificate and key: %w", err)
 	}
 
+	// Require TLS 1.3: hybrid post-quantum key exchange (X25519MLKEM768,
+	// which Go offers by default) is only available there.
 	tlsConfig := &tls.Config{
 		Certificates: []tls.Certificate{cert},
-		MinVersion:   tls.VersionTLS12,
+		MinVersion:   tls.VersionTLS13,
 	}
 
 	// Load certificate chain if provided

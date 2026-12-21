@@ -233,7 +233,9 @@ server {
 
     ssl_certificate /etc/letsencrypt/live/mcp.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/mcp.example.com/privkey.pem;
-    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_protocols TLSv1.3;
+    # With OpenSSL 3.5 or later, prefer hybrid post-quantum key exchange:
+    # ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;
 
     location / {
         proxy_pass http://localhost:8080;

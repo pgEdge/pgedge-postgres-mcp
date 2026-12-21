@@ -9,6 +9,15 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- With TLS enabled, the server now requires TLS 1.3 and refuses clients
+  limited to TLS 1.2 or earlier, since the hybrid post-quantum key
+  exchange `X25519MLKEM768`, which the server offers by default, is only
+  available in TLS 1.3. The nginx example in the documentation now sets
+  `ssl_protocols TLSv1.3` to match. See
+  [Upgrading to 2.0.0](guide/upgrading-2.0.md#tls-13-required).
+
 ### Removed
 
 - The bundled clients are removed: the CLI client, the web client, the

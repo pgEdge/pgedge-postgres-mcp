@@ -229,6 +229,17 @@ To fix the error, enable API tokens or configure OAuth; see
 [Authentication](authentication.md). The server never starts with
 authentication enabled but effectively open.
 
+## TLS 1.3 Required
+
+When the server terminates TLS itself (`http.tls.enabled`), it now accepts
+only TLS 1.3 connections; 1.x also accepted TLS 1.2. TLS 1.3 is needed
+for hybrid post-quantum key exchange (`X25519MLKEM768`), which the server
+offers by default. A client limited to TLS 1.2 or earlier fails the
+handshake with a protocol version error. A reverse proxy in front of the
+server applies its own protocol settings; see
+[Security Management](security_mgmt.md#configuring-tls) and
+[Configuring a Reverse Proxy](services_config.md#configuring-a-reverse-proxy).
+
 ## Upgrading the Packages
 
 The `pgedge-postgres-mcp` RPM and Debian packages replace the old client

@@ -31,7 +31,11 @@ ssl_key_file = 'server.key'
 ssl_ca_file = 'ca.crt'
 
 # Minimum TLS version
-ssl_min_protocol_version = 'TLSv1.2'
+ssl_min_protocol_version = 'TLSv1.3'
+
+# PostgreSQL 18 and later: key exchange groups, preferring hybrid
+# post-quantum X25519MLKEM768 (requires OpenSSL 3.5 or later)
+ssl_groups = 'X25519MLKEM768:X25519:prime256v1'
 ```
 
 ### pg_hba.conf
