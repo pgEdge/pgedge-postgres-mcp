@@ -177,7 +177,7 @@ func (s *HTTPMCPServer) getHTTPClient() *http.Client {
 			Transport: &http.Transport{
 				TLSClientConfig: &tls.Config{
 					InsecureSkipVerify: true,
-					MinVersion:         tls.VersionTLS12,
+					MinVersion:         tls.VersionTLS13,
 				},
 			},
 			Timeout: 5 * time.Second,

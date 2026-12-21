@@ -436,9 +436,13 @@ You should always use HTTPS for production environments; never use HTTP for:
 
 **Minimum requirements:**
 
+The server accepts only TLS 1.3 connections, and refuses clients limited to
+TLS 1.2 or earlier; this setting is not configurable. TLS 1.3 allows the
+hybrid post-quantum key exchange `X25519MLKEM768`, which the server offers
+by default and clients that support it use.
+
 ```bash
-# Use TLS 1.2 or higher
-# Server automatically enforces this
+# The server enforces TLS 1.3
 ./bin/pgedge-postgres-mcp -http -tls \
   -cert /path/to/cert.pem \
   -key /path/to/key.pem
@@ -450,7 +454,10 @@ You should always use HTTPS for production environments; never use HTTP for:
 # Check TLS version support
 nmap --script ssl-enum-ciphers -p 8080 localhost
 
-# Test with specific TLS version
+# Confirm that a TLS 1.3 connection succeeds
+openssl s_client -connect localhost:8080 -tls1_3
+
+# Confirm that a TLS 1.2 connection is refused
 openssl s_client -connect localhost:8080 -tls1_2
 ```
 

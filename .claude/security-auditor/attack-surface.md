@@ -202,7 +202,7 @@ Postgres MCP Server.
 ### TLS Requirements
 
 - [ ] All external traffic over HTTPS
-- [ ] TLS 1.2+ required
+- [ ] TLS 1.3 required
 - [ ] Strong cipher suites only
 - [ ] Certificate validation
 
