@@ -82,7 +82,7 @@ func (r *ContextAwareRegistry) RegisterSQL(def definitions.ResourceDefinition) e
 			// Build TSV row
 			rowValues := make([]string, len(values))
 			for i, v := range values {
-				rowValues[i] = tsv.FormatValue(v)
+				rowValues[i] = tsv.FormatColumnValue(v, fieldDescriptions[i].DataTypeOID)
 			}
 			output.WriteString(strings.Join(rowValues, "\t"))
 			output.WriteString("\n")

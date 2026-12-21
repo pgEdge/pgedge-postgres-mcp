@@ -536,6 +536,7 @@ To avoid rate limits (30,000 input tokens/minute):
 
 			// Execute the statement using the appropriate method based on whether it returns rows
 			var columnNames []string
+			var columnTypes []uint32
 			var results [][]any
 			var commandTag string
 			var rowsAffected int64
@@ -568,10 +569,12 @@ To avoid rate limits (30,000 input tokens/minute):
 				}
 				defer rows.Close()
 
-				// Get column names
+				// Get column names, and the types that decide how
+				// temporal values are written
 				fieldDescriptions := rows.FieldDescriptions()
 				for _, fd := range fieldDescriptions {
 					columnNames = append(columnNames, string(fd.Name))
+					columnTypes = append(columnTypes, fd.DataTypeOID)
 				}
 
 				// Collect results as array of arrays for TSV formatting. A
@@ -623,7 +626,7 @@ To avoid rate limits (30,000 input tokens/minute):
 			// Format results as TSV (tab-separated values) for row-returning queries
 			resultsTSV := ""
 			if returnsRows {
-				resultsTSV = FormatResultsAsTSV(columnNames, results)
+				resultsTSV = FormatResultsAsTSV(columnNames, columnTypes, results)
 			}
 
 			// Commit the transaction

@@ -9,6 +9,23 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- TSV results from tools and resources, such as `query_database`, now
+  write NULL as `\N` and a literal backslash as `\\`, as the text
+  format of `COPY` does; previously a NULL looked the same as an empty
+  string
+  ([#339](https://github.com/pgEdge/pgedge-postgres-mcp/issues/339)).
+
+### Fixed
+
+- TSV results now write `time` values as `14:30:00.123456` rather than
+  as a Go structure, and `date`, `timestamp`, and `timestamptz` values
+  as PostgreSQL writes them: dates without a time, timestamps with
+  their fractional seconds and without a `Z` they do not have, and BC
+  dates with a `BC` suffix rather than in astronomical years
+  ([#339](https://github.com/pgEdge/pgedge-postgres-mcp/issues/339)).
+
 ### Removed
 
 - The bundled clients are removed: the CLI client, the web client, the
