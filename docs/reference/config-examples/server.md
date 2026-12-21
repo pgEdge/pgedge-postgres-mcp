@@ -136,7 +136,7 @@ http:
 # Default: /etc/pgedge/postgres-mcp.secret if it exists, otherwise
 #          postgres-mcp.secret in the same directory as the binary
 # The server never creates this file; generate it with:
-#     openssl rand -base64 32 > postgres-mcp.secret
+#     (umask 077; openssl rand -base64 32 > postgres-mcp.secret)
 #     chmod 600 postgres-mcp.secret
 # Without the file, tools cannot ask the user for form input
 # IMPORTANT: The secret file must have 0600 permissions (owner read/write only)

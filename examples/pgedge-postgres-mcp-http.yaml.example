@@ -227,8 +227,9 @@ knowledgebase:
 # trace_file: "/var/log/pgedge/mcp-trace.log"
 
 # Server secret file path (signs elicitation state; never auto-generated).
-# Create it with: openssl rand -base64 32 > postgres-mcp.secret
-#                 chmod 600 postgres-mcp.secret
+# Create it with:
+#     (umask 077; openssl rand -base64 32 > postgres-mcp.secret)
+#     chmod 600 postgres-mcp.secret
 secret_file: "./postgres-mcp.secret"
 
 # Custom definitions file path (optional)

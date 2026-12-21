@@ -72,8 +72,8 @@ request that does not opt into the modern one.
 * **`resultType`** on every modern result (`"complete"`, or
   `"input_required"` when a tool asks the user for input), and
   `_meta.serverInfo` on every modern result.
-* **Multi Round-Trip Requests (MRTR)** for elicitation on `tools/call`
-  — a tool that needs the user's input returns an `input_required`
+* **Multi Round-Trip Requests (MRTR)** for elicitation on `tools/call`:
+  a tool that needs the user's input returns an `input_required`
   result with `inputRequests` (form or URL mode `elicitation/create`,
   only in the modes the request's `clientCapabilities.elicitation`
   declares) and, when the server secret file is loaded, a
@@ -140,11 +140,11 @@ request that does not opt into the modern one.
   not declare `listChanged`/`subscribe` in its capabilities today
   either, legacy or modern, so no client should expect it.
 * **Multi Round-Trip Requests on `resources/read` and `prompts/get`,
-  and Roots and Sampling** — only tools use elicitation, and this
+  and Roots and Sampling**: only tools use elicitation, and this
   server never calls an LLM itself, so it has no use for the MCP
   sampling capability. The spec deprecates Roots, Sampling, and Logging
   outright as of `2026-07-28`.
-* **Elicitation on legacy HTTP requests** — the legacy HTTP transport
+* **Elicitation on legacy HTTP requests**: the legacy HTTP transport
   here keeps no session, so the server cannot know what a client
   declared at `initialize`, and it never sends a `-32042
   URLElicitationRequiredError` there. Over stdio, a client that

@@ -134,3 +134,25 @@ func TestArgumentsHash_NilEqualsEmpty(t *testing.T) {
 		t.Error("nil and empty arguments hash differently")
 	}
 }
+
+// TestSigner_IssueRefusesOversizedState checks that Issue never returns a
+// state Verify would refuse for its length.
+func TestSigner_IssueRefusesOversizedState(t *testing.T) {
+	t.Parallel()
+	s := newTestSigner(t, 1)
+	b := Binding{Principal: "user:test", Tool: "drop_table"}
+	big := map[string]Response{
+		"note": {Action: ActionAccept, Content: map[string]interface{}{"text": strings.Repeat("x", maxStateLength)}},
+	}
+	if _, err := s.Issue(b, []string{"c"}, big); err == nil {
+		t.Fatal("Issue returned a state over the verification limit")
+	}
+	small := map[string]Response{"note": {Action: ActionAccept}}
+	state, err := s.Issue(b, []string{"c"}, small)
+	if err != nil {
+		t.Fatalf("Issue: %v", err)
+	}
+	if _, _, err := s.Verify(state, b); err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+}

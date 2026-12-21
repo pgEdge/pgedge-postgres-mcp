@@ -117,7 +117,14 @@ func (s *Signer) Issue(b Binding, asked []string, answers map[string]Response) (
 		return "", err
 	}
 	body := stateVersion + "." + base64.RawURLEncoding.EncodeToString(payload)
-	return body + "." + base64.RawURLEncoding.EncodeToString(s.mac(body)), nil
+	state := body + "." + base64.RawURLEncoding.EncodeToString(s.mac(body))
+	// Verify refuses anything longer, so a state this size could never
+	// be used; fail now rather than send the client a dead end.
+	if len(state) > maxStateLength {
+		return "", fmt.Errorf("requestState would be %d bytes, over the %d byte limit; "+
+			"the answers carried from earlier rounds are too large", len(state), maxStateLength)
+	}
+	return state, nil
 }
 
 // Verify checks a requestState against b. On success it returns the
@@ -125,44 +132,61 @@ func (s *Signer) Issue(b Binding, asked []string, answers map[string]Response) (
 // from earlier rounds. Every failure returns an error wrapping
 // ErrInvalidState.
 func (s *Signer) Verify(state string, b Binding) ([]string, map[string]Response, error) {
+	c, err := s.decode(state)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := s.checkClaims(c, b); err != nil {
+		return nil, nil, err
+	}
+	return c.Asked, c.Answers, nil
+}
+
+// decode checks a requestState's size, format and signature, and returns
+// its claims.
+func (s *Signer) decode(state string) (*claims, error) {
 	if len(state) > maxStateLength {
-		return nil, nil, fmt.Errorf("%w: too long", ErrInvalidState)
+		return nil, fmt.Errorf("%w: too long", ErrInvalidState)
 	}
 	parts := strings.Split(state, ".")
 	if len(parts) != 3 || parts[0] != stateVersion {
-		return nil, nil, fmt.Errorf("%w: unrecognised format", ErrInvalidState)
+		return nil, fmt.Errorf("%w: unrecognised format", ErrInvalidState)
 	}
 	body := parts[0] + "." + parts[1]
 	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil || !hmac.Equal(sig, s.mac(body)) {
-		return nil, nil, fmt.Errorf("%w: bad signature", ErrInvalidState)
+		return nil, fmt.Errorf("%w: bad signature", ErrInvalidState)
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: unrecognised format", ErrInvalidState)
+		return nil, fmt.Errorf("%w: unrecognised format", ErrInvalidState)
 	}
 	var c claims
 	if err := json.Unmarshal(payload, &c); err != nil {
-		return nil, nil, fmt.Errorf("%w: unrecognised format", ErrInvalidState)
+		return nil, fmt.Errorf("%w: unrecognised format", ErrInvalidState)
 	}
+	return &c, nil
+}
 
+// checkClaims checks that verified claims are unexpired and match b.
+func (s *Signer) checkClaims(c *claims, b Binding) error {
 	if !s.now().Before(time.Unix(c.Expires, 0)) {
-		return nil, nil, fmt.Errorf("%w: expired", ErrInvalidState)
+		return fmt.Errorf("%w: expired", ErrInvalidState)
 	}
 	if !hmac.Equal([]byte(c.Principal), []byte(principalDigest(b.Principal))) {
-		return nil, nil, fmt.Errorf("%w: issued to a different principal", ErrInvalidState)
+		return fmt.Errorf("%w: issued to a different principal", ErrInvalidState)
 	}
 	if c.Tool != b.Tool {
-		return nil, nil, fmt.Errorf("%w: issued for a different tool", ErrInvalidState)
+		return fmt.Errorf("%w: issued for a different tool", ErrInvalidState)
 	}
 	argsHash, err := ArgumentsHash(b.Arguments)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrInvalidState, err)
+		return fmt.Errorf("%w: %v", ErrInvalidState, err)
 	}
 	if c.Args != argsHash {
-		return nil, nil, fmt.Errorf("%w: issued for different arguments", ErrInvalidState)
+		return fmt.Errorf("%w: issued for different arguments", ErrInvalidState)
 	}
-	return c.Asked, c.Answers, nil
+	return nil
 }
 
 func (s *Signer) mac(body string) []byte {

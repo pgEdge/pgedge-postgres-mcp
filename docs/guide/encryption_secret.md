@@ -26,11 +26,12 @@ locations that is set:
 ## Creating the Secret File
 
 The secret file contains 32 random bytes, encoded as base64. In the
-following example, the `openssl` command generates the key and the
-`chmod` command restricts the file to its owner:
+following example, the `openssl` command generates the key under a
+`umask` that keeps other users out from the start, and the `chmod`
+command corrects the mode of a file that already existed:
 
 ```bash
-openssl rand -base64 32 > /etc/pgedge/postgres-mcp.secret
+(umask 077; openssl rand -base64 32 > /etc/pgedge/postgres-mcp.secret)
 chmod 600 /etc/pgedge/postgres-mcp.secret
 ```
 

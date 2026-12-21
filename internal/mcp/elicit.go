@@ -126,36 +126,45 @@ func (s *Server) beginElicitation(principal string, params ToolCallParams, meta 
 	}
 
 	if params.RequestState != "" {
-		if s.elicitSigner == nil {
-			return nil, &RPCError{Code: -32602, Message: "Invalid params",
-				Data: "requestState was not issued by this server"}
-		}
-		asked, carried, err := s.elicitSigner.Verify(params.RequestState, call.binding)
-		if err != nil {
-			return nil, &RPCError{Code: -32602, Message: "Invalid params", Data: err.Error()}
-		}
-		for k, v := range carried {
-			call.answers[k] = v
-		}
-		// Only answers to the questions this state says were asked are
-		// read; anything else in inputResponses is ignored, as the spec
-		// directs for information the server did not ask for.
-		for _, key := range asked {
-			raw, ok := params.InputResponses[key]
-			if !ok {
-				continue
-			}
-			resp, err := parseElicitResult(raw)
-			if err != nil {
-				return nil, &RPCError{Code: -32602, Message: "Invalid params",
-					Data: fmt.Sprintf("inputResponses[%q]: %v", key, err)}
-			}
-			call.answers[key] = resp
+		if rpcErr := s.readAnswers(call, params); rpcErr != nil {
+			return nil, rpcErr
 		}
 	}
 
 	call.exchange = elicitation.NewExchange(call.form, call.url, call.answers)
 	return call, nil
+}
+
+// readAnswers verifies a retry's requestState and collects into call the
+// answers it carries from earlier rounds and those in inputResponses.
+func (s *Server) readAnswers(call *elicitationCall, params ToolCallParams) *RPCError {
+	if s.elicitSigner == nil {
+		return &RPCError{Code: -32602, Message: "Invalid params",
+			Data: "requestState was not issued by this server"}
+	}
+	asked, carried, err := s.elicitSigner.Verify(params.RequestState, call.binding)
+	if err != nil {
+		return &RPCError{Code: -32602, Message: "Invalid params", Data: err.Error()}
+	}
+	for k, v := range carried {
+		call.answers[k] = v
+	}
+	// Only answers to the questions this state says were asked are read;
+	// anything else in inputResponses is ignored, as the spec directs for
+	// information the server did not ask for.
+	for _, key := range asked {
+		raw, ok := params.InputResponses[key]
+		if !ok {
+			continue
+		}
+		resp, err := parseElicitResult(raw)
+		if err != nil {
+			return &RPCError{Code: -32602, Message: "Invalid params",
+				Data: fmt.Sprintf("inputResponses[%q]: %v", key, err)}
+		}
+		call.answers[key] = resp
+	}
+	return nil
 }
 
 // parseElicitResult decodes one ElicitResult from inputResponses. Content
@@ -179,39 +188,56 @@ func parseElicitResult(raw json.RawMessage) (elicitation.Response, error) {
 // (modern) or error (legacy) to send. Exactly one return value is
 // non-nil.
 func (s *Server) finishElicitation(call *elicitationCall, ire *elicitation.InputRequiredError) (interface{}, *RPCError) {
-	// Require already refuses a mode the client lacks, but a handler
-	// could build the error itself, so check again rather than send the
-	// client something it never declared.
+	if rpcErr := checkModes(call, ire); rpcErr != nil {
+		return nil, rpcErr
+	}
+	if !call.modern {
+		return nil, legacyURLError(ire)
+	}
+	return s.inputRequiredResult(call, ire)
+}
+
+// checkModes refuses a request in a mode the client lacks. Require
+// already does so, but a handler could build the error itself, so check
+// again rather than send the client something it never declared.
+func checkModes(call *elicitationCall, ire *elicitation.InputRequiredError) *RPCError {
 	for _, r := range ire.Requests {
-		if (r.Mode == elicitation.ModeForm && !call.form) ||
-			(r.Mode == elicitation.ModeURL && !call.url) ||
-			(r.Mode != elicitation.ModeForm && r.Mode != elicitation.ModeURL) {
-			return nil, &RPCError{Code: -32603, Message: "Internal error",
+		supported := (r.Mode == elicitation.ModeForm && call.form) ||
+			(r.Mode == elicitation.ModeURL && call.url)
+		if !supported {
+			return &RPCError{Code: -32603, Message: "Internal error",
 				Data: fmt.Sprintf("tool requested %s mode elicitation, which the client does not support", r.Mode)}
 		}
 	}
+	return nil
+}
 
-	if !call.modern {
-		elicitations := make([]URLElicitation, 0, len(ire.Requests))
-		for _, r := range ire.Requests {
-			id := r.ElicitationID
-			if id == "" {
-				id = uuid.NewString()
-			}
-			elicitations = append(elicitations, URLElicitation{
-				Mode:          string(elicitation.ModeURL),
-				ElicitationID: id,
-				URL:           r.URL,
-				Message:       r.Message,
-			})
+// legacyURLError builds the 2025-11-25 -32042 error. checkModes has
+// already made sure every request is in URL mode.
+func legacyURLError(ire *elicitation.InputRequiredError) *RPCError {
+	elicitations := make([]URLElicitation, 0, len(ire.Requests))
+	for _, r := range ire.Requests {
+		id := r.ElicitationID
+		if id == "" {
+			id = uuid.NewString()
 		}
-		return nil, &RPCError{
-			Code:    URLElicitationRequiredErrorCode,
-			Message: "This request requires more information.",
-			Data:    URLElicitationRequiredErrorData{Elicitations: elicitations},
-		}
+		elicitations = append(elicitations, URLElicitation{
+			Mode:          string(elicitation.ModeURL),
+			ElicitationID: id,
+			URL:           r.URL,
+			Message:       r.Message,
+		})
 	}
+	return &RPCError{
+		Code:    URLElicitationRequiredErrorCode,
+		Message: "This request requires more information.",
+		Data:    URLElicitationRequiredErrorData{Elicitations: elicitations},
+	}
+}
 
+// inputRequiredResult builds the 2026-07-28 input_required result, with a
+// signed requestState when the server has a signing key.
+func (s *Server) inputRequiredResult(call *elicitationCall, ire *elicitation.InputRequiredError) (interface{}, *RPCError) {
 	result := InputRequiredResult{
 		ResultType:    ResultTypeInputRequired,
 		InputRequests: make(map[string]InputRequest, len(ire.Requests)),
@@ -224,21 +250,22 @@ func (s *Server) finishElicitation(call *elicitationCall, ire *elicitation.Input
 		}
 		asked = append(asked, r.Key)
 	}
-
-	if s.elicitSigner != nil {
-		// Carry the answers already given, less any question being asked
-		// again, so the final retry presents every answer.
-		carried := make(map[string]elicitation.Response, len(call.answers))
-		for k, v := range call.answers {
-			if _, again := result.InputRequests[k]; !again {
-				carried[k] = v
-			}
-		}
-		state, err := s.elicitSigner.Issue(call.binding, asked, carried)
-		if err != nil {
-			return nil, &RPCError{Code: -32603, Message: "Internal error", Data: err.Error()}
-		}
-		result.RequestState = state
+	if s.elicitSigner == nil {
+		return result, nil
 	}
+
+	// Carry the answers already given, less any question being asked
+	// again, so the final retry presents every answer.
+	carried := make(map[string]elicitation.Response, len(call.answers))
+	for k, v := range call.answers {
+		if _, again := result.InputRequests[k]; !again {
+			carried[k] = v
+		}
+	}
+	state, err := s.elicitSigner.Issue(call.binding, asked, carried)
+	if err != nil {
+		return nil, &RPCError{Code: -32603, Message: "Internal error", Data: err.Error()}
+	}
+	result.RequestState = state
 	return result, nil
 }

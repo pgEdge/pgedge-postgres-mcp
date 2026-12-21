@@ -47,19 +47,8 @@ func Load(path string) ([]byte, error) {
 		return nil, fmt.Errorf("secret file path is empty: %w", fs.ErrNotExist)
 	}
 
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, fmt.Errorf("secret file %s: %w", path, err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("secret file %s is not a regular file", path)
-	}
-	if perm := info.Mode().Perm(); perm&0o077 != 0 {
-		return nil, fmt.Errorf("insecure permissions on secret file %s: %04o "+
-			"(expected 0600 or stricter); run: chmod 600 %s", path, perm, path)
-	}
-	if info.Size() > maxFileSize {
-		return nil, fmt.Errorf("secret file %s is too large to be a secret file", path)
+	if err := checkFile(path); err != nil {
+		return nil, err
 	}
 
 	data, err := os.ReadFile(path)
@@ -76,6 +65,26 @@ func Load(path string) ([]byte, error) {
 			"expected %d", path, len(secret), Size)
 	}
 	return secret, nil
+}
+
+// checkFile refuses a path that is missing, not a regular file, readable
+// or writable by group or other users, or too large to be a secret file.
+func checkFile(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("secret file %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("secret file %s is not a regular file", path)
+	}
+	if perm := info.Mode().Perm(); perm&0o077 != 0 {
+		return fmt.Errorf("insecure permissions on secret file %s: %04o "+
+			"(expected 0600 or stricter); run: chmod 600 %s", path, perm, path)
+	}
+	if info.Size() > maxFileSize {
+		return fmt.Errorf("secret file %s is too large to be a secret file", path)
+	}
+	return nil
 }
 
 // IsNotExist reports whether err came from Load finding no secret file.
