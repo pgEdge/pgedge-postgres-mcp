@@ -126,7 +126,10 @@ knowledgebase:
 # (for debugging). Produces JSONL output.
 # trace_file: "/var/log/pgedge/mcp-trace.log"
 
-# Secret file path (for encryption key - auto-generated if not exists)
+# Server secret file path (signs elicitation state; never auto-generated).
+# Create it with:
+#     (umask 077; openssl rand -base64 32 > postgres-mcp.secret)
+#     chmod 600 postgres-mcp.secret
 secret_file: "./postgres-mcp.secret"
 
 # Custom definitions file path (optional)

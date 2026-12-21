@@ -179,7 +179,11 @@ func mergeModernFields(result interface{}, cacheable bool) (map[string]interface
 		return nil, err
 	}
 
-	m["resultType"] = ResultTypeComplete
+	// A result that already states its type (an InputRequiredResult)
+	// keeps it; everything else is a complete result.
+	if _, ok := m["resultType"]; !ok {
+		m["resultType"] = ResultTypeComplete
+	}
 	if cacheable {
 		cr := cacheableResult()
 		m["ttlMs"] = cr.TTLMs

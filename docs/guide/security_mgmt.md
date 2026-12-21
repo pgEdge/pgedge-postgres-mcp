@@ -25,7 +25,7 @@ Also, be sure your file permissions are restrictive:
     chmod 600 /etc/pgedge/config.yaml
     chmod 600 /etc/pgedge/postgres-mcp-tokens.yaml
 
-    # Secret file: 600 (CRITICAL - contains encryption key)
+    # Secret file: 600 (CRITICAL - contains the signing key)
     chmod 600 /etc/pgedge/postgres-mcp.secret
 
     # Certificates: 600 for keys, 644 for certs

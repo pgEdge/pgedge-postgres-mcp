@@ -255,7 +255,7 @@ for details.
 |--------------------------|----------|---------------------|-------------|
 | `trace_file` | `-trace-file` | `PGEDGE_TRACE_FILE` | Path to JSONL trace file for debugging (disabled by default) |
 | `trace_metadata_only` | `-trace-metadata-only` | `PGEDGE_TRACE_METADATA_ONLY` | Omit call parameters and results from trace entries, keeping only metadata (default: false) |
-| `secret_file` | N/A | `PGEDGE_SECRET_FILE` | Path to encryption secret file (auto-generated if not present) |
+| `secret_file` | N/A | `PGEDGE_SECRET_FILE` | Path to the [server secret file](encryption_secret.md) that signs elicitation state; never auto-generated |
 | `custom_definitions_path` | N/A | `PGEDGE_CUSTOM_DEFINITIONS_PATH` | Path to custom prompts and resources definition file |
 | `data_dir` | N/A | `PGEDGE_DATA_DIR` | Data directory for `auth.db`, which stores OAuth state; must be writable when OAuth is active (default: `{binary_dir}/data`) |
 

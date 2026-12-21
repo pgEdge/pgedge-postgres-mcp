@@ -74,7 +74,9 @@ Database passwords come from the configuration file (`databases[].password`),
 `PGEDGE_DB_PASSWORD`/`PGPASSWORD`, or `.pgpass`; client certificates come
 from `sslcert`/`sslkey`. They are not encrypted at rest by the server, so
 protect the configuration file with filesystem permissions. The
-`secret_file` setting is still parsed but no code reads it.
+`secret_file` key (`internal/secretfile`) only derives, through HKDF,
+the HMAC key that signs elicitation `requestState`; it never encrypts
+credentials.
 
 **Security requirements:**
 

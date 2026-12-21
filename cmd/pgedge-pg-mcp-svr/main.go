@@ -28,10 +28,12 @@ import (
 	"pgedge-postgres-mcp/internal/config"
 	"pgedge-postgres-mcp/internal/database"
 	"pgedge-postgres-mcp/internal/definitions"
+	"pgedge-postgres-mcp/internal/elicitation"
 	"pgedge-postgres-mcp/internal/mcp"
 	"pgedge-postgres-mcp/internal/oauth"
 	"pgedge-postgres-mcp/internal/prompts"
 	"pgedge-postgres-mcp/internal/resources"
+	"pgedge-postgres-mcp/internal/secretfile"
 	"pgedge-postgres-mcp/internal/tools"
 	"pgedge-postgres-mcp/internal/tracing"
 )
@@ -41,6 +43,38 @@ const (
 	tokenCleanupInterval = 5 * time.Minute  // How often to check for expired tokens
 	tokenCleanupTimeout  = 30 * time.Second // Max time allowed for cleanup operations
 )
+
+// loadElicitationSigner loads the secret file and returns the signer for
+// elicitation requestState. A missing file is not an error: it returns a
+// nil signer, leaving form mode elicitation unavailable, and says so,
+// with a warning when secret_file named the file explicitly. A file that
+// exists but is unreadable, malformed or readable by other users is an
+// error, so the server refuses to start rather than run with a key the
+// operator did not intend.
+func loadElicitationSigner(configured, execPath string) (*elicitation.Signer, error) {
+	path := configured
+	if path == "" {
+		path = config.GetDefaultSecretPath(execPath)
+	}
+	secret, err := secretfile.Load(path)
+	if secretfile.IsNotExist(err) {
+		if configured != "" {
+			fmt.Fprintf(os.Stderr, "WARNING: Secret file %s not found; form mode elicitation is unavailable\n", path)
+		} else {
+			fmt.Fprintf(os.Stderr, "Elicitation: form mode unavailable (no secret file at %s)\n", path)
+		}
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to load secret file: %w", err)
+	}
+	signer, err := elicitation.NewSigner(secret)
+	if err != nil {
+		return nil, fmt.Errorf("failed to derive the elicitation key: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "Elicitation: form and URL modes available (secret file %s)\n", path)
+	return signer, nil
+}
 
 // effectiveAllowedOrigins returns the browser origins the server will
 // actually accept: those configured in http.allowed_origins, plus the
@@ -727,6 +761,18 @@ func main() {
 	// Create MCP server with context-aware providers
 	server := mcp.NewServer(contextAwareToolProvider)
 	server.SetResourceProvider(contextAwareResourceProvider)
+
+	// Form mode elicitation needs the requestState signing key, derived
+	// from the secret file. The server never creates that file; without
+	// it, tools can still use URL mode where the client supports it.
+	signer, err := loadElicitationSigner(cfg.SecretFile, execPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
+		os.Exit(1)
+	}
+	if signer != nil {
+		server.SetElicitationSigner(signer)
+	}
 
 	// Register prompts (only enabled ones)
 	promptRegistry := prompts.NewRegistry()

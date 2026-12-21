@@ -20,7 +20,7 @@
     - [Including Provider Embeddings in a Configuration File](docs/guide/provider_config.md)
     - [Configuring the Agent for Multiple Databases](docs/guide/multiple_db_config.md)
     - [Configuring Supporting Services; HTTP, systemd, and nginx](docs/guide/services_config.md)
-    - [Using an Encryption Secret File](docs/guide/encryption_secret.md)
+    - [Using a Server Secret File](docs/guide/encryption_secret.md)
     - [Enabling or Disabling Features](docs/guide/feature_config.md)
 - Connecting an MCP Client
     - [Configuring the Server for use with Claude Desktop](docs/guide/claude_desktop.md)
