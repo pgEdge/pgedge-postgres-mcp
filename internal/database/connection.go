@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -40,15 +41,31 @@ import (
 //     multibyte character can carry a backslash byte, so a statement can
 //     hide code where the scanner sees a literal. Both are set to explicit
 //     values rather than reset, since the defaults come from the server and
-//     role configuration.
+//     role configuration. For SQL_ASCII databases, client_encoding is set to
+//     SQL_ASCII instead of UTF8: SQL_ASCII is single-byte (so it carries no
+//     multibyte backslash hazard) and avoids PostgreSQL rejecting stored
+//     non-UTF-8 bytes with SQLSTATE 22021.
 //
 // pgx sends a query without arguments by the simple query protocol, so the
 // statements run in one round trip, as one implicit transaction.
-const readOnlySessionSQL = "SET SESSION AUTHORIZATION DEFAULT; " +
+const readOnlySessionSQLPrefix = "SET SESSION AUTHORIZATION DEFAULT; " +
 	"RESET ROLE; " +
 	"SET default_transaction_read_only = 'on'; " +
-	"SET standard_conforming_strings = 'on'; " +
-	"SET client_encoding = 'UTF8'"
+	"SET standard_conforming_strings = 'on'; "
+
+const (
+	readOnlySessionSQLUTF8  = readOnlySessionSQLPrefix + "SET client_encoding = 'UTF8'"
+	readOnlySessionSQLASCII = readOnlySessionSQLPrefix + "SET client_encoding = 'SQL_ASCII'"
+)
+
+// readOnlySessionSQLFor returns the read-only session initialization SQL for
+// a connection with the given PostgreSQL server_encoding.
+func readOnlySessionSQLFor(serverEncoding string) string {
+	if strings.EqualFold(serverEncoding, "SQL_ASCII") {
+		return readOnlySessionSQLASCII
+	}
+	return readOnlySessionSQLUTF8
+}
 
 // readOnlyReassertTimeout bounds the re-assertion on release. A connection
 // whose state cannot be confirmed within this window is discarded.
@@ -228,7 +245,8 @@ func (c *Client) ConnectTo(connStr string) error {
 	// parameters that connection poolers like PgBouncer and HAProxy do not support.
 	if c.dbConfig == nil || !c.dbConfig.AllowWrites {
 		poolConfig.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
-			_, err := conn.Exec(ctx, readOnlySessionSQL)
+			sql := readOnlySessionSQLFor(conn.PgConn().ParameterStatus("server_encoding"))
+			_, err := conn.Exec(ctx, sql)
 			return err
 		}
 
@@ -249,7 +267,8 @@ func (c *Client) ConnectTo(connStr string) error {
 			ctx, cancel := context.WithTimeout(context.Background(), readOnlyReassertTimeout)
 			defer cancel()
 
-			if _, err := conn.Exec(ctx, readOnlySessionSQL); err != nil {
+			sql := readOnlySessionSQLFor(conn.PgConn().ParameterStatus("server_encoding"))
+			if _, err := conn.Exec(ctx, sql); err != nil {
 				// Reported through internal/logging rather than this
 				// package's logger, which is silent unless
 				// PGEDGE_DB_LOG_LEVEL is set.

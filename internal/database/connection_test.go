@@ -1229,3 +1229,54 @@ func TestEnsureMetadataFor_SharesFailedReload(t *testing.T) {
 		t.Errorf("a later call made %d load attempts, want 1; the failed reload was cached rather than retried", attempts)
 	}
 }
+
+func TestReadOnlySessionSQLFor(t *testing.T) {
+	tests := []struct {
+		name           string
+		serverEncoding string
+		wantEncoding   string
+	}{
+		{
+			name:           "UTF8 server uses UTF8",
+			serverEncoding: "UTF8",
+			wantEncoding:   "SET client_encoding = 'UTF8'",
+		},
+		{
+			name:           "LATIN1 server uses UTF8",
+			serverEncoding: "LATIN1",
+			wantEncoding:   "SET client_encoding = 'UTF8'",
+		},
+		{
+			name:           "empty server encoding defaults to UTF8",
+			serverEncoding: "",
+			wantEncoding:   "SET client_encoding = 'UTF8'",
+		},
+		{
+			name:           "SQL_ASCII server uses SQL_ASCII",
+			serverEncoding: "SQL_ASCII",
+			wantEncoding:   "SET client_encoding = 'SQL_ASCII'",
+		},
+		{
+			name:           "lowercase sql_ascii server uses SQL_ASCII",
+			serverEncoding: "sql_ascii",
+			wantEncoding:   "SET client_encoding = 'SQL_ASCII'",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := readOnlySessionSQLFor(tt.serverEncoding)
+			for _, required := range []string{
+				"SET SESSION AUTHORIZATION DEFAULT",
+				"RESET ROLE",
+				"SET default_transaction_read_only = 'on'",
+				"SET standard_conforming_strings = 'on'",
+				tt.wantEncoding,
+			} {
+				if !strings.Contains(got, required) {
+					t.Errorf("readOnlySessionSQLFor(%q) = %q, missing %q", tt.serverEncoding, got, required)
+				}
+			}
+		})
+	}
+}
