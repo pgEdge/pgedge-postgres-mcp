@@ -11,9 +11,14 @@
 package tools
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"pgedge-postgres-mcp/internal/database"
+	"pgedge-postgres-mcp/internal/search"
 )
 
 func TestInferTextColumnName(t *testing.T) {
@@ -409,5 +414,76 @@ func TestValidateEmbeddingDimensions(t *testing.T) {
 	zero := []database.ColumnInfo{{ColumnName: "e", VectorDimensions: 0}}
 	if err := validateEmbeddingDimensions(zero, 5); err != nil {
 		t.Errorf("unknown dims: unexpected error %v", err)
+	}
+}
+
+func TestFormatSearchResultsIDsOnly(t *testing.T) {
+	m := pgtype.NewMap()
+	uuidType, ok := m.TypeForOID(pgtype.UUIDOID)
+	if !ok {
+		t.Fatal("pgtype default map missing UUIDOID")
+	}
+
+	wantUUID := "550e8400-e29b-41d4-a716-446655440000"
+	decodedUUID, err := uuidType.Codec.DecodeValue(
+		m, pgtype.UUIDOID, pgtype.TextFormatCode, []byte(wantUUID),
+	)
+	if err != nil {
+		t.Fatalf("DecodeValue(UUID) error: %v", err)
+	}
+	uuidBytes, ok := decodedUUID.([16]byte)
+	if !ok {
+		t.Fatalf("expected [16]byte from UUIDCodec.DecodeValue, got %T", decodedUUID)
+	}
+
+	results := []search.VectorSearchResult{
+		{
+			RowData:  map[string]interface{}{"id": decodedUUID},
+			Distance: 0.1234,
+		},
+		{
+			RowData:  map[string]interface{}{"id": pgtype.UUID{Bytes: uuidBytes, Valid: true}},
+			Distance: 0.2500,
+		},
+		{
+			RowData:  map[string]interface{}{"id": int64(42)},
+			Distance: 0.3000,
+		},
+		{
+			RowData:  map[string]interface{}{"id": "doc-7"},
+			Distance: 0.4000,
+		},
+		{
+			RowData:  map[string]interface{}{"title": "no id column"},
+			Distance: 0.5000,
+		},
+		{
+			RowData:  map[string]interface{}{"id": nil},
+			Distance: 0.6000,
+		},
+	}
+
+	got := formatSearchResultsIDsOnly(results, "postgres uuid", search.SearchConfig{})
+
+	wantLines := []string{
+		fmt.Sprintf("1. ID: %s | Distance: 0.1234", wantUUID),
+		fmt.Sprintf("2. ID: %s | Distance: 0.2500", wantUUID),
+		"3. ID: 42 | Distance: 0.3000",
+		"4. ID: doc-7 | Distance: 0.4000",
+		"5. ID: 4 | Distance: 0.5000",
+		fmt.Sprintf("6. ID: %s | Distance: 0.6000", FormatTSVValue(nil)),
+	}
+	for _, wantLine := range wantLines {
+		if !strings.Contains(got, wantLine) {
+			t.Errorf("formatSearchResultsIDsOnly() missing %q in:\n%s", wantLine, got)
+		}
+	}
+	if strings.Contains(got, "[85 14 132") {
+		t.Errorf("formatSearchResultsIDsOnly() formatted UUID as raw byte array:\n%s", got)
+	}
+
+	empty := formatSearchResultsIDsOnly(nil, "empty", search.SearchConfig{})
+	if !strings.Contains(empty, "Found 0 matching rows.") {
+		t.Errorf("formatSearchResultsIDsOnly(nil) unexpected output:\n%s", empty)
 	}
 }

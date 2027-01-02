@@ -143,11 +143,17 @@ func FormatValue(v interface{}) string {
 			val.Bytes[0:4], val.Bytes[4:6], val.Bytes[6:8],
 			val.Bytes[8:10], val.Bytes[10:16])
 
+	case [16]byte:
+		// pgx's UUIDCodec.DecodeValue returns [16]byte (e.g. from rows.Values()
+		// or scanning into *any) rather than pgtype.UUID.
+		s = formatUUID(val)
+
 	case []interface{}, map[string]interface{}:
 		// Complex types (arrays, JSON objects) - serialize to JSON
-		jsonBytes, err := json.Marshal(val)
+		normalized, _ := normalizeForJSON(val)
+		jsonBytes, err := json.Marshal(normalized)
 		if err != nil {
-			s = fmt.Sprintf("%v", val)
+			s = fmt.Sprintf("%v", normalized)
 		} else {
 			s = string(jsonBytes)
 		}
@@ -295,4 +301,64 @@ func formatInterval(val pgtype.Interval) string {
 	}
 
 	return strings.Join(parts, " ")
+}
+
+// formatUUID formats a 16-byte UUID in PostgreSQL's canonical lowercase
+// hyphenated form (8-4-4-4-12).
+func formatUUID(b [16]byte) string {
+	return fmt.Sprintf("%x-%x-%x-%x-%x",
+		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// normalizeForJSON converts [16]byte UUID values returned by pgx (inside
+// arrays, records, or composite types) into canonical UUID strings so
+// json.Marshal does not serialize them as 16-element integer arrays.
+// Values that contain no [16]byte elements are returned unchanged without
+// allocating a copy.
+func normalizeForJSON(v interface{}) (interface{}, bool) {
+	switch val := v.(type) {
+	case [16]byte:
+		return formatUUID(val), true
+	case []interface{}:
+		var out []interface{}
+		for i, elem := range val {
+			norm, changed := normalizeForJSON(elem)
+			if !changed {
+				if out != nil {
+					out[i] = elem
+				}
+				continue
+			}
+			if out == nil {
+				out = make([]interface{}, len(val))
+				copy(out, val[:i])
+			}
+			out[i] = norm
+		}
+		if out == nil {
+			return val, false
+		}
+		return out, true
+	case map[string]interface{}:
+		var out map[string]interface{}
+		for k, elem := range val {
+			norm, changed := normalizeForJSON(elem)
+			if !changed {
+				continue
+			}
+			if out == nil {
+				out = make(map[string]interface{}, len(val))
+				for k2, v2 := range val {
+					out[k2] = v2
+				}
+			}
+			out[k] = norm
+		}
+		if out == nil {
+			return val, false
+		}
+		return out, true
+	default:
+		return v, false
+	}
 }

@@ -955,7 +955,7 @@ func formatSearchResultsIDsOnly(
 			rowID = id
 		}
 
-		fmt.Fprintf(&sb, "%d. ID: %v | Distance: %.4f\n", i+1, rowID, result.Distance)
+		fmt.Fprintf(&sb, "%d. ID: %s | Distance: %.4f\n", i+1, FormatTSVValue(rowID), result.Distance)
 	}
 
 	sb.WriteString("\n")
