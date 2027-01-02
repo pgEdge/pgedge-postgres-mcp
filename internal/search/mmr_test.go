@@ -351,3 +351,144 @@ func TestMMRBalancedSelection(t *testing.T) {
 		t.Errorf("expected first chunk from row 1, got row %v", result[0].SourceRowID)
 	}
 }
+
+func TestDiversityScore_MultipleSelectedUsesMaxSimilarity(t *testing.T) {
+	selector := NewMMRSelector(0.6)
+
+	selected := []ScoredChunk{
+		{Text: "postgresql vacuum autovacuum tuning", SourceRowID: 1, SourceColumn: "content", ChunkIndex: 0},
+		{Text: "mysql replication cluster setup", SourceRowID: 3, SourceColumn: "content", ChunkIndex: 0},
+	}
+
+	// Exact text duplicate of selected[0], completely different from selected[1].
+	// Standard MMR compares against max similarity across selected chunks, so
+	// similarity is 1.0 and diversity must be 0.0.
+	duplicateCandidate := ScoredChunk{
+		Text:         "postgresql vacuum autovacuum tuning",
+		SourceRowID:  2,
+		SourceColumn: "content",
+		ChunkIndex:   0,
+	}
+	if score := selector.diversityScore(duplicateCandidate, selected); score != 0.0 {
+		t.Errorf("expected diversity=0.0 for duplicate of first selected chunk, got %f", score)
+	}
+
+	// Adjacent chunk from the same row as selected[0] (similarity 0.9),
+	// completely different from selected[1] (similarity 0.0).
+	adjacentSameRow := ScoredChunk{
+		Text:         "additional notes on table bloat",
+		SourceRowID:  1,
+		SourceColumn: "content",
+		ChunkIndex:   1,
+	}
+	score := selector.diversityScore(adjacentSameRow, selected)
+	if score < 0.09 || score > 0.11 {
+		t.Errorf("expected diversity~0.1 for adjacent chunk of selected row, got %f", score)
+	}
+}
+
+func TestMMRSelectChunks_PreservesScoresAndPenalizesRedundancy(t *testing.T) {
+	selector := NewMMRSelector(0.6)
+
+	chunks := []ScoredChunk{
+		{Text: "postgresql vacuum performance tuning", Score: 10.0, SourceRowID: 1, SourceColumn: "content", ChunkIndex: 0},
+		{Text: "postgresql vacuum performance tuning", Score: 9.0, SourceRowID: 2, SourceColumn: "content", ChunkIndex: 0},
+		{Text: "mysql replication cluster setup", Score: 6.0, SourceRowID: 3, SourceColumn: "content", ChunkIndex: 0},
+		{Text: "sqlite embedded storage engine", Score: 5.0, SourceRowID: 4, SourceColumn: "content", ChunkIndex: 0},
+	}
+
+	// Snapshot original scores to verify input slice is not mutated.
+	origScores := []float64{10.0, 9.0, 6.0, 5.0}
+
+	result := selector.SelectChunks(chunks, 3)
+	if len(result) != 3 {
+		t.Fatalf("expected 3 chunks, got %d", len(result))
+	}
+
+	wantIDs := []any{1, 3, 4}
+	wantScores := []float64{10.0, 6.0, 5.0}
+	for i := range wantIDs {
+		if result[i].SourceRowID != wantIDs[i] {
+			t.Errorf("result[%d].SourceRowID = %v, want %v", i, result[i].SourceRowID, wantIDs[i])
+		}
+		if result[i].Score != wantScores[i] {
+			t.Errorf("result[%d].Score = %v, want %v", i, result[i].Score, wantScores[i])
+		}
+	}
+
+	for i, want := range origScores {
+		if chunks[i].Score != want {
+			t.Errorf("input chunks[%d].Score mutated to %v, want %v", i, chunks[i].Score, want)
+		}
+	}
+}
+
+func TestMMRSelectChunks_SameRowRedundancyAfterThird(t *testing.T) {
+	selector := NewMMRSelector(0.6)
+
+	chunks := []ScoredChunk{
+		{Text: "postgresql vacuum internals", Score: 10.0, SourceRowID: 1, SourceColumn: "content", ChunkIndex: 0},
+		{Text: "autovacuum worker thresholds", Score: 9.0, SourceRowID: 1, SourceColumn: "content", ChunkIndex: 1},
+		{Text: "mysql binlog format", Score: 6.0, SourceRowID: 2, SourceColumn: "content", ChunkIndex: 0},
+		{Text: "sqlite wal checkpoints", Score: 5.0, SourceRowID: 3, SourceColumn: "content", ChunkIndex: 0},
+	}
+
+	result := selector.SelectChunks(chunks, 3)
+	if len(result) != 3 {
+		t.Fatalf("expected 3 chunks, got %d", len(result))
+	}
+
+	// Row 1 chunk 1 has similarity 0.9 with row 1 chunk 0, so row 3 (similarity 0.0)
+	// should be selected third with its own original score.
+	wantIDs := []any{1, 2, 3}
+	wantScores := []float64{10.0, 6.0, 5.0}
+	for i := range wantIDs {
+		if result[i].SourceRowID != wantIDs[i] {
+			t.Errorf("result[%d].SourceRowID = %v, want %v", i, result[i].SourceRowID, wantIDs[i])
+		}
+		if result[i].Score != wantScores[i] {
+			t.Errorf("result[%d].Score = %v, want %v", i, result[i].Score, wantScores[i])
+		}
+	}
+}
+
+func TestMMRSelectChunks_EdgeCases(t *testing.T) {
+	t.Run("nil input", func(t *testing.T) {
+		selector := NewMMRSelector(0.6)
+		result := selector.SelectChunks(nil, 3)
+		if len(result) != 0 {
+			t.Errorf("expected empty result for nil input, got %d", len(result))
+		}
+	})
+
+	t.Run("zero maxChunks", func(t *testing.T) {
+		selector := NewMMRSelector(0.6)
+		chunks := []ScoredChunk{
+			{Text: "chunk one", Score: 5.0, SourceRowID: 1},
+			{Text: "chunk two", Score: 3.0, SourceRowID: 2},
+		}
+		result := selector.SelectChunks(chunks, 0)
+		if len(result) != 0 {
+			t.Errorf("expected 0 chunks when maxChunks=0, got %d", len(result))
+		}
+	})
+
+	t.Run("unsorted input preserves exact scores", func(t *testing.T) {
+		selector := NewMMRSelector(1.0)
+		chunks := []ScoredChunk{
+			{Text: "low score", Score: 0.7, SourceRowID: 1},
+			{Text: "high score", Score: 3.0, SourceRowID: 2},
+			{Text: "mid score", Score: 1.5, SourceRowID: 3},
+		}
+		result := selector.SelectChunks(chunks, 2)
+		if len(result) != 2 {
+			t.Fatalf("expected 2 chunks, got %d", len(result))
+		}
+		if result[0].SourceRowID != 2 || result[0].Score != 3.0 {
+			t.Errorf("result[0] = (row %v, score %v), want (row 2, score 3.0)", result[0].SourceRowID, result[0].Score)
+		}
+		if result[1].SourceRowID != 3 || result[1].Score != 1.5 {
+			t.Errorf("result[1] = (row %v, score %v), want (row 3, score 1.5)", result[1].SourceRowID, result[1].Score)
+		}
+	})
+}

@@ -46,28 +46,28 @@ func (m *MMRSelector) SelectChunks(chunks []ScoredChunk, maxChunks int) []Scored
 		return chunks
 	}
 
-	// Normalize scores to 0-1 range for fair comparison
-	maxScore := chunks[0].Score // Already sorted by BM25
+	// Find maximum score to normalize relevance to 0-1 for fair comparison
+	maxScore := 0.0
+	for _, c := range chunks {
+		if c.Score > maxScore {
+			maxScore = c.Score
+		}
+	}
 	if maxScore == 0 {
 		maxScore = 1.0
 	}
 
-	normalizedChunks := make([]ScoredChunk, len(chunks))
-	copy(normalizedChunks, chunks)
-	for i := range normalizedChunks {
-		normalizedChunks[i].Score /= maxScore
-	}
-
-	// MMR iterative selection
+	// MMR iterative selection (work on a copy to avoid mutating the caller's slice)
 	selected := []ScoredChunk{}
-	remaining := normalizedChunks
+	remaining := make([]ScoredChunk, len(chunks))
+	copy(remaining, chunks)
 
 	for len(selected) < maxChunks && len(remaining) > 0 {
 		bestIdx := -1
 		bestMMRScore := -math.MaxFloat64
 
 		for i, candidate := range remaining {
-			relevance := candidate.Score
+			relevance := candidate.Score / maxScore
 			diversity := m.diversityScore(candidate, selected)
 
 			// MMR formula: λ * relevance + (1-λ) * diversity
@@ -83,10 +83,8 @@ func (m *MMRSelector) SelectChunks(chunks []ScoredChunk, maxChunks int) []Scored
 			break
 		}
 
-		// Add best candidate to selected (restore original score)
-		selectedChunk := remaining[bestIdx]
-		selectedChunk.Score = chunks[len(selected)].Score // Restore original score
-		selected = append(selected, selectedChunk)
+		// Add best candidate to selected with its original score intact
+		selected = append(selected, remaining[bestIdx])
 
 		// Remove from remaining
 		remaining = append(remaining[:bestIdx], remaining[bestIdx+1:]...)
@@ -96,25 +94,26 @@ func (m *MMRSelector) SelectChunks(chunks []ScoredChunk, maxChunks int) []Scored
 }
 
 // diversityScore calculates how different a candidate is from already selected chunks
-// Returns a score from 0.0 (very similar) to 1.0 (very different)
+// Returns a score from 0.0 (identical to a selected chunk) to 1.0 (completely different)
 func (m *MMRSelector) diversityScore(candidate ScoredChunk, selected []ScoredChunk) float64 {
 	if len(selected) == 0 {
 		return 1.0 // Maximum diversity when nothing selected yet
 	}
 
-	// Find minimum similarity to any selected chunk
-	// (maximum diversity = minimum similarity)
-	minSimilarity := 1.0
+	// Find maximum similarity to any already-selected chunk, matching standard MMR:
+	// argmax [λ * relevance - (1 - λ) * max_{s ∈ S} sim(candidate, s)]
+	// Using diversity = 1 - maxSimilarity is equivalent up to a constant +(1 - λ).
+	maxSimilarity := 0.0
 
 	for _, s := range selected {
 		similarity := m.calculateSimilarity(candidate, s)
-		if similarity < minSimilarity {
-			minSimilarity = similarity
+		if similarity > maxSimilarity {
+			maxSimilarity = similarity
 		}
 	}
 
-	// Return diversity (inverse of similarity)
-	return 1.0 - minSimilarity
+	// Return diversity (inverse of maximum similarity)
+	return 1.0 - maxSimilarity
 }
 
 // calculateSimilarity computes similarity between two chunks
